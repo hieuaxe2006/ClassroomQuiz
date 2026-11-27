@@ -43,6 +43,8 @@ namespace ClassroomQuiz.UI
         public TMP_Text ConnectingStatusText;
         public TMP_Text EditorStatusText;
         public TMP_Dropdown ModeDropdown;
+        public TMP_Dropdown TeamCountDropdown;
+        public GameObject TeamCountRow;
         public TMP_Dropdown DurationDropdown;
         public TMP_Dropdown LessonDropdown;
         public TMP_Dropdown QuestionSetDropdown;
@@ -59,6 +61,7 @@ namespace ClassroomQuiz.UI
         public Button EditQuestionsButton;
         public Button SaveSettingsButton;
         public Button StartGameButton;
+        public Button AutoAssignTeamsButton;
         public Button QuestionEditorAddButton;
         public Button QuestionEditorSaveButton;
         public Button QuestionEditorCancelButton;
@@ -129,6 +132,8 @@ namespace ClassroomQuiz.UI
             var authoredUi = UnityEngine.Object.FindFirstObjectByType<StartSceneUiReferences>(FindObjectsInactive.Include);
             if (authoredUi != null && authoredUi.References != null)
             {
+                EnsureModeControls(authoredUi.References);
+                EnsureWaitingRoomControls(authoredUi.References);
                 return authoredUi.References;
             }
 
@@ -141,13 +146,63 @@ namespace ClassroomQuiz.UI
             BuildSettings(refs);
             BuildRoomHub(refs);
             BuildCreateRoom(refs);
+            EnsureModeControls(refs);
             BuildJoinRoom(refs);
             BuildWaitingRoom(refs);
+            EnsureWaitingRoomControls(refs);
             BuildConnecting(refs);
             BuildQuestionEditor(refs);
             ShowOnly(refs, refs.MainPanel);
             refs.Canvas.gameObject.AddComponent<StartSceneUiReferences>().SetReferences(refs);
             return refs;
+        }
+
+        private static void EnsureModeControls(StartSceneUiRefs refs)
+        {
+            if (refs == null || refs.ModeDropdown == null) return;
+            refs.ModeDropdown.ClearOptions();
+            refs.ModeDropdown.AddOptions(new List<TMP_Dropdown.OptionData>
+            {
+                new TMP_Dropdown.OptionData("Kiểm tra"),
+                new TMP_Dropdown.OptionData("Đấu tổ đội"),
+                new TMP_Dropdown.OptionData("Đoàn kết")
+            });
+            refs.ModeDropdown.SetValueWithoutNotify(Mathf.Clamp(refs.ModeDropdown.value, 0, 2));
+            refs.ModeDropdown.RefreshShownValue();
+
+            if (refs.TeamCountRow != null && refs.TeamCountDropdown != null) return;
+            var parent = refs.ModeDropdown.transform.parent;
+            if (parent == null) return;
+            refs.TeamCountRow = new GameObject("Team Count Row", typeof(RectTransform));
+            refs.TeamCountRow.transform.SetParent(parent, false);
+            var rowRect = refs.TeamCountRow.GetComponent<RectTransform>();
+            rowRect.anchorMin = rowRect.anchorMax = new Vector2(0.5f, 0.5f);
+            rowRect.sizeDelta = new Vector2(500, 92);
+            rowRect.anchoredPosition = new Vector2(0, 61);
+            RuntimeUiFactory.Label(refs.TeamCountRow.transform, "Team Count Label", "Số đội", new Vector2(500, 32), new Vector2(0, 30), 19, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
+            refs.TeamCountDropdown = RuntimeUiFactory.Dropdown(refs.TeamCountRow.transform, "Team Count Dropdown", new[] { "2 đội", "3 đội", "4 đội" }, new Vector2(500, 52), new Vector2(0, -14));
+            refs.TeamCountRow.SetActive(false);
+
+            MoveExistingControl(parent, "Duration Label", new Vector2(0, -54));
+            MoveExistingControl(parent, "Duration Dropdown", new Vector2(0, -102));
+            MoveExistingControl(parent, "Teacher Note", new Vector2(0, -205));
+        }
+
+        private static void MoveExistingControl(Transform parent, string childName, Vector2 position)
+        {
+            var child = parent.Find(childName);
+            if (child == null) return;
+            var rect = child.GetComponent<RectTransform>();
+            if (rect != null) rect.anchoredPosition = position;
+        }
+
+        private static void EnsureWaitingRoomControls(StartSceneUiRefs refs)
+        {
+            if (refs == null || refs.AutoAssignTeamsButton != null || refs.StartGameButton == null) return;
+            var parent = refs.StartGameButton.transform.parent;
+            if (parent == null) return;
+            refs.AutoAssignTeamsButton = RuntimeUiFactory.Button(parent, "Auto Assign Teams", "Tự chia đội", new Vector2(250, 56), new Vector2(-150, -340), RuntimeUiFactory.Purple, null, fontSize: 20);
+            refs.AutoAssignTeamsButton.gameObject.SetActive(false);
         }
 
         private static GameObject Screen(StartSceneUiRefs refs, string name, Color color)
@@ -297,10 +352,19 @@ namespace ClassroomQuiz.UI
 
             refs.RoomNameInput = RuntimeUiFactory.Input(left.transform, "Room Name", "Tên phòng (mặc định theo bài học)", new Vector2(500, 54), new Vector2(0, 255));
             RuntimeUiFactory.Label(left.transform, "Mode Label", "Chế độ", new Vector2(500, 40), new Vector2(0, 190), 21, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
-            refs.ModeDropdown = RuntimeUiFactory.Dropdown(left.transform, "Mode Dropdown", new[] { "Học", "Thi" }, new Vector2(500, 58), new Vector2(0, 142));
-            RuntimeUiFactory.Label(left.transform, "Duration Label", "Thời gian mỗi câu", new Vector2(500, 40), new Vector2(0, 52), 21, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
-            refs.DurationDropdown = RuntimeUiFactory.Dropdown(left.transform, "Duration Dropdown", new[] { "5 giây", "10 giây", "15 giây", "20 giây" }, new Vector2(500, 58), new Vector2(0, 4), 2);
-            RuntimeUiFactory.Label(left.transform, "Teacher Note", "Giáo viên tạo phòng sẽ là người điều khiển buổi học.", new Vector2(500, 100), new Vector2(0, -112), 19, RuntimeUiFactory.Muted, TextAlignmentOptions.Center);
+            refs.ModeDropdown = RuntimeUiFactory.Dropdown(left.transform, "Mode Dropdown", new[] { "Kiểm tra", "Đấu tổ đội", "Đoàn kết" }, new Vector2(500, 58), new Vector2(0, 142));
+            refs.TeamCountRow = new GameObject("Team Count Row", typeof(RectTransform));
+            refs.TeamCountRow.transform.SetParent(left.transform, false);
+            var teamRowRect = refs.TeamCountRow.GetComponent<RectTransform>();
+            teamRowRect.anchorMin = teamRowRect.anchorMax = new Vector2(0.5f, 0.5f);
+            teamRowRect.sizeDelta = new Vector2(500, 92);
+            teamRowRect.anchoredPosition = new Vector2(0, 61);
+            RuntimeUiFactory.Label(refs.TeamCountRow.transform, "Team Count Label", "Số đội", new Vector2(500, 32), new Vector2(0, 34), 19, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
+            refs.TeamCountDropdown = RuntimeUiFactory.Dropdown(refs.TeamCountRow.transform, "Team Count Dropdown", new[] { "2 đội", "3 đội", "4 đội" }, new Vector2(500, 52), new Vector2(0, -8));
+            refs.TeamCountRow.SetActive(false);
+            RuntimeUiFactory.Label(left.transform, "Duration Label", "Thời gian mỗi câu", new Vector2(500, 40), new Vector2(0, -54), 21, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
+            refs.DurationDropdown = RuntimeUiFactory.Dropdown(left.transform, "Duration Dropdown", new[] { "5 giây", "10 giây", "15 giây", "20 giây" }, new Vector2(500, 58), new Vector2(0, -102), 2);
+            RuntimeUiFactory.Label(left.transform, "Teacher Note", "Giáo viên tạo phòng sẽ là người điều khiển buổi học.", new Vector2(500, 100), new Vector2(0, -205), 19, RuntimeUiFactory.Muted, TextAlignmentOptions.Center);
 
             RuntimeUiFactory.Label(right.transform, "Lesson Label", "Bài 1–42", new Vector2(500, 40), new Vector2(0, 190), 21, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
             refs.LessonDropdown = RuntimeUiFactory.Dropdown(right.transform, "Lesson Dropdown", new[] { "Đang tải bài học…" }, new Vector2(500, 58), new Vector2(0, 142));
@@ -336,6 +400,8 @@ namespace ClassroomQuiz.UI
             refs.RosterContent = RuntimeUiFactory.ScrollContent(refs.WaitingRoomPanel.transform, "Roster Scroll", new Vector2(820, 390), new Vector2(0, -62), out _);
             refs.RosterText = RuntimeUiFactory.Label(refs.RosterContent, "Roster", "Đang tải danh sách…", new Vector2(760, 140), Vector2.zero, 21, RuntimeUiFactory.Navy, TextAlignmentOptions.TopLeft);
             refs.StartGameButton = RuntimeUiFactory.Button(refs.WaitingRoomPanel.transform, "Start Game", "Bắt đầu", new Vector2(330, 64), new Vector2(200, -340), RuntimeUiFactory.Green, null);
+            refs.AutoAssignTeamsButton = RuntimeUiFactory.Button(refs.WaitingRoomPanel.transform, "Auto Assign Teams", "Tự chia đội", new Vector2(250, 56), new Vector2(-150, -340), RuntimeUiFactory.Purple, null, fontSize: 20);
+            refs.AutoAssignTeamsButton.gameObject.SetActive(false);
             refs.WaitingLeaveButton = RuntimeUiFactory.Button(refs.WaitingRoomPanel.transform, "Leave Room", "Rời phòng", new Vector2(220, 54), new Vector2(-820, 478), RuntimeUiFactory.Navy, null, fontSize: 20);
             refs.WaitingStatusText = RuntimeUiFactory.Label(refs.WaitingRoomPanel.transform, "Status", "", new Vector2(880, 46), new Vector2(0, -400), 18, RuntimeUiFactory.Muted, TextAlignmentOptions.Center);
         }

@@ -41,6 +41,19 @@ namespace ClassroomQuiz.UI
         public GameObject StudentPanel;
         public GameObject TeacherPanel;
         public GameObject WinnerOverlay;
+        public GameObject BossPanel;
+        public Image BossHpBar;
+        public TMP_Text BossHpText;
+        public TMP_Text BossNameText;
+        public TMP_Text BossCombatLog;
+        public TMP_Text BossDamagePreview;
+        public GameObject BossOverlay;
+        public TMP_Text BossOverlayTitle;
+        public TMP_Text BossOverlaySubtitle;
+        public GameObject TeamScorePanel;
+        public TMP_Text TeamLabel;
+        public TMP_Text TeamScoreText;
+        public TMP_Text[] TeamScoreLabels;
         public RectTransform TeacherLeaderboardContent;
         public Image ProgressFill;
         public Button[] Answers;
@@ -58,6 +71,7 @@ namespace ClassroomQuiz.UI
             var authoredUi = UnityEngine.Object.FindFirstObjectByType<GameplayUiReferences>(FindObjectsInactive.Include);
             if (authoredUi != null && authoredUi.References != null)
             {
+                EnsureModePanels(authoredUi.References);
                 return authoredUi.References;
             }
 
@@ -97,8 +111,45 @@ namespace ClassroomQuiz.UI
             BuildTeacherDashboard(gameHalf.transform, refs);
 
             BuildCountdownAndWinnerOverlays(background.transform, refs);
+            EnsureModePanels(refs);
             refs.Canvas.gameObject.AddComponent<GameplayUiReferences>().SetReferences(refs);
             return refs;
+        }
+
+        private static void EnsureModePanels(GameplayUiRefs refs)
+        {
+            if (refs == null || refs.Canvas == null || refs.BossPanel != null) return;
+            var parent = refs.Canvas.transform;
+            var boss = RuntimeUiFactory.Panel(parent, "Boss Raid Status", new Vector2(800, 132), new Vector2(470, -430), RuntimeUiFactory.Hex("1A1A2E"));
+            refs.BossPanel = boss.gameObject;
+            refs.BossNameText = RuntimeUiFactory.Label(boss.transform, "Boss Name", "BOSS KIẾN THỨC", new Vector2(730, 32), new Vector2(0, 42), 22, RuntimeUiFactory.Hex("FF8A80"), TextAlignmentOptions.Center, true);
+            RuntimeUiFactory.Panel(boss.transform, "Boss HP Background", new Vector2(700, 22), new Vector2(0, 3), RuntimeUiFactory.Hex("4A2630"));
+            refs.BossHpBar = RuntimeUiFactory.ProgressBar(boss.transform, "Boss HP Fill", new Vector2(700, 22), new Vector2(0, 3), RuntimeUiFactory.Red);
+            refs.BossHpText = RuntimeUiFactory.Label(boss.transform, "Boss HP Text", "Boss HP: 100%", new Vector2(700, 28), new Vector2(0, 3), 17, Color.white, TextAlignmentOptions.Center, true);
+            refs.BossCombatLog = RuntimeUiFactory.Label(boss.transform, "Boss Combat Log", "Hãy cùng hạ Boss!", new Vector2(730, 28), new Vector2(0, -33), 16, RuntimeUiFactory.Hex("C7D9FF"), TextAlignmentOptions.Center);
+            refs.BossDamagePreview = RuntimeUiFactory.Label(boss.transform, "Boss Damage Preview", "Trả lời đúng để gây sát thương.", new Vector2(730, 24), new Vector2(0, -58), 14, RuntimeUiFactory.Hex("B6F5B0"), TextAlignmentOptions.Center);
+            refs.BossPanel.SetActive(false);
+
+            var teams = RuntimeUiFactory.Panel(parent, "Team Battle Scores", new Vector2(420, 180), new Vector2(-470, -410), RuntimeUiFactory.Hex("173A5E"));
+            refs.TeamScorePanel = teams.gameObject;
+            refs.TeamLabel = RuntimeUiFactory.Label(teams.transform, "Current Team", "ĐẤU TỔ ĐỘI", new Vector2(380, 30), new Vector2(0, 62), 21, Color.white, TextAlignmentOptions.Center, true);
+            refs.TeamScoreText = RuntimeUiFactory.Label(teams.transform, "Current Team Score", "Điểm đội: 0", new Vector2(380, 28), new Vector2(0, 32), 18, RuntimeUiFactory.Hex("FDDC78"), TextAlignmentOptions.Center, true);
+            refs.TeamScoreLabels = new TMP_Text[4];
+            for (var index = 0; index < refs.TeamScoreLabels.Length; index++)
+            {
+                refs.TeamScoreLabels[index] = RuntimeUiFactory.Label(teams.transform, $"Team Score {index + 1}", string.Empty, new Vector2(360, 22), new Vector2(0, -3 - index * 23), 15, RuntimeUiFactory.Hex("D7ECFF"), TextAlignmentOptions.Center);
+            }
+            refs.TeamScorePanel.SetActive(false);
+
+            var overlay = RuntimeUiFactory.Panel(parent, "Boss Result Overlay", Vector2.zero, Vector2.zero, new Color(0.05f, 0.08f, 0.16f, 0.88f));
+            overlay.rectTransform.anchorMin = Vector2.zero;
+            overlay.rectTransform.anchorMax = Vector2.one;
+            overlay.rectTransform.offsetMin = Vector2.zero;
+            overlay.rectTransform.offsetMax = Vector2.zero;
+            refs.BossOverlay = overlay.gameObject;
+            refs.BossOverlayTitle = RuntimeUiFactory.Label(overlay.transform, "Boss Result Title", "", new Vector2(1200, 90), new Vector2(0, 80), 48, Color.white, TextAlignmentOptions.Center, true);
+            refs.BossOverlaySubtitle = RuntimeUiFactory.Label(overlay.transform, "Boss Result Subtitle", "", new Vector2(1200, 58), new Vector2(0, -15), 26, RuntimeUiFactory.Hex("D7ECFF"), TextAlignmentOptions.Center);
+            refs.BossOverlay.SetActive(false);
         }
 
         private static void BuildClassroom(Transform parent, GameplayUiRefs refs)

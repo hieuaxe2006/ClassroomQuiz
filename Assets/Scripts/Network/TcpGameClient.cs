@@ -34,6 +34,8 @@ namespace ClassroomQuiz.Network
         public string data = string.Empty;
         public string serverAddress = string.Empty;
         public int serverPort;
+        public int teamIndex = -1;
+        public int teamCount;
 
         public int ProtocolVersion { get => protocolVersion; set => protocolVersion = value; }
         public string Type { get => type; set => type = value; }
@@ -57,6 +59,8 @@ namespace ClassroomQuiz.Network
         public string Data { get => data; set => data = value ?? string.Empty; }
         public string ServerAddress { get => serverAddress; set => serverAddress = value ?? string.Empty; }
         public int? ServerPort { get => serverPort == 0 ? (int?)null : serverPort; set => serverPort = value ?? 0; }
+        public int? TeamIndex { get => teamIndex < 0 ? (int?)null : teamIndex; set => teamIndex = value ?? -1; }
+        public int? TeamCount { get => teamCount == 0 ? (int?)null : teamCount; set => teamCount = value ?? 0; }
     }
 
     public static class NetworkMessageSerializer

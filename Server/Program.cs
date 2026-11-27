@@ -29,6 +29,12 @@ internal static class MessageTypes
     public const string GameEnded = "GameEnded";
     public const string StudentPersonalResult = "StudentPersonalResult";
     public const string TeacherLeaderboard = "TeacherLeaderboard";
+    public const string TeamLeaderboard = "TeamLeaderboard";
+    public const string AssignTeamsRequest = "AssignTeamsRequest";
+    public const string TeamsAssigned = "TeamsAssigned";
+    public const string BossStateUpdate = "BossStateUpdate";
+    public const string BossDefeated = "BossDefeated";
+    public const string BossSurvived = "BossSurvived";
     public const string EndSession = "EndSession";
     public const string RestartSession = "RestartSession";
     public const string ReturnToMenu = "ReturnToMenu";
@@ -60,6 +66,8 @@ internal sealed class NetworkMessage
     public string? Message { get; set; }
     public string? Data { get; set; }
     public long? AccountId { get; set; }
+    public int? TeamIndex { get; set; }
+    public int? TeamCount { get; set; }
 }
 
 internal sealed class RoomPayload
@@ -98,6 +106,8 @@ internal sealed class PlayerSession
     public long TotalAnswerTimeMilliseconds { get; set; }
     public int SubmittedCount { get; set; }
     public int Score { get; set; }
+    public int TeamIndex { get; set; } = -1;
+    public int CurrentAssignedQuestionIndex { get; set; } = -1;
     public bool HelloReceived { get; set; }
 }
 
@@ -131,6 +141,16 @@ internal sealed class RoomSession
     public int CurrentQuestionIndex { get; set; } = -1;
     public long CurrentQuestionStartedUnixMs { get; set; }
     public long CurrentQuestionEndsUnixMs { get; set; }
+    public int TeamCount { get; init; }
+    public Dictionary<int, List<string>> Teams { get; } = new();
+    public Dictionary<int, List<QuestionDefinition>> TeamQuestions { get; } = new();
+    public Dictionary<int, int> TeamScores { get; } = new();
+    public Dictionary<string, Queue<int>> PlayerQuestionQueues { get; } = new(StringComparer.Ordinal);
+    public double BossCurrentHpPercent { get; set; } = 100d;
+    public const double BossMaxHpPercent = 100d;
+    public string BossName { get; set; } = "Boss Kiến Thức";
+    public bool BossDefeated { get; set; }
+    public List<string> RecentCombatLog { get; } = new();
     public CancellationTokenSource GameCancellation { get; } = new();
 }
 
@@ -322,6 +342,9 @@ internal sealed class TcpGameServer
             case MessageTypes.StartGameRequest:
                 await StartGameAsync(session, message).ConfigureAwait(false);
                 break;
+            case MessageTypes.AssignTeamsRequest:
+                await AssignTeamsAsync(session, message).ConfigureAwait(false);
+                break;
             case MessageTypes.SubmitAnswerRequest:
                 await SubmitAnswerAsync(session, message).ConfigureAwait(false);
                 break;
@@ -351,6 +374,7 @@ internal sealed class TcpGameServer
         var lessonId = message.LessonId ?? 0;
         var duration = message.DurationSeconds ?? 0;
         var mode = NormalizeMode(message.Mode);
+        var teamCount = message.TeamCount ?? 2;
         if (lessonId < 1 || lessonId > 42)
         {
             await SendCreateResultAsync(session, message, false, "Bài học không hợp lệ.").ConfigureAwait(false);
@@ -364,6 +388,11 @@ internal sealed class TcpGameServer
         if (mode == null)
         {
             await SendCreateResultAsync(session, message, false, "Chế độ phòng không hợp lệ.").ConfigureAwait(false);
+            return;
+        }
+        if (mode == "TeamBattle" && teamCount is < 2 or > 4)
+        {
+            await SendCreateResultAsync(session, message, false, "Đấu tổ đội cần chọn từ 2 đến 4 đội.").ConfigureAwait(false);
             return;
         }
         if (string.IsNullOrWhiteSpace(message.Payload) || Encoding.UTF8.GetByteCount(message.Payload) > MaximumMessageBytes / 2)
@@ -416,6 +445,7 @@ internal sealed class TcpGameServer
                 StudentCapacity = _studentCapacity,
                 LessonTitle = payload.LessonTitle.Trim(),
                 Questions = payload.Questions.OrderBy(q => q.SequenceIndex).Select(CloneQuestion).ToList(),
+                TeamCount = mode == "TeamBattle" ? teamCount : 0,
                 Players = new Dictionary<string, PlayerSession>(StringComparer.Ordinal),
                 Gate = new SemaphoreSlim(1, 1)
             };
@@ -591,8 +621,16 @@ internal sealed class TcpGameServer
             {
                 failure = "Phòng không có đủ câu hỏi hợp lệ.";
             }
+            else if (room.Mode == "TeamBattle" && room.Players.Values.Count(player => player.Role != "Teacher") < room.TeamCount * 2)
+            {
+                failure = $"Đấu tổ đội cần ít nhất {room.TeamCount * 2} học sinh để mỗi tổ có từ 2 thành viên.";
+            }
             else
             {
+                if (room.Mode == "TeamBattle")
+                {
+                    AssignTeamsBalanced(room);
+                }
                 room.Started = true;
                 room.Ended = false;
                 room.CurrentQuestionIndex = -1;
@@ -602,6 +640,7 @@ internal sealed class TcpGameServer
                     player.TotalAnswerTimeMilliseconds = 0;
                     player.SubmittedCount = 0;
                     player.Score = 0;
+                    player.CurrentAssignedQuestionIndex = -1;
                 }
             }
         }
@@ -617,6 +656,63 @@ internal sealed class TcpGameServer
         }
 
         await BroadcastCountdownAndStartAsync(room).ConfigureAwait(false);
+    }
+
+    private async Task AssignTeamsAsync(PlayerSession session, NetworkMessage message)
+    {
+        var room = session.Room;
+        if (room == null || room.Mode != "TeamBattle")
+        {
+            await SendErrorAsync(session, message, "Phòng hiện tại không phải chế độ Đấu tổ đội.").ConfigureAwait(false);
+            return;
+        }
+
+        if (session.Role != "Teacher" || room.HostPlayerId != session.PlayerId || room.Started)
+        {
+            await SendErrorAsync(session, message, "Chỉ giáo viên có thể chia đội trước khi bắt đầu.").ConfigureAwait(false);
+            return;
+        }
+
+        await room.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            AssignTeamsBalanced(room);
+        }
+        finally
+        {
+            room.Gate.Release();
+        }
+
+        await BroadcastRoomStateAsync(room).ConfigureAwait(false);
+        await BroadcastAsync(room, new NetworkMessage
+        {
+            Type = MessageTypes.TeamsAssigned,
+            RoomCode = room.RoomCode,
+            TeamCount = room.TeamCount,
+            Message = "Đã chia đội ngẫu nhiên, cân bằng."
+        }).ConfigureAwait(false);
+    }
+
+    private static void AssignTeamsBalanced(RoomSession room)
+    {
+        room.Teams.Clear();
+        room.TeamScores.Clear();
+        for (var teamIndex = 0; teamIndex < room.TeamCount; teamIndex++)
+        {
+            room.Teams[teamIndex] = new List<string>();
+            room.TeamScores[teamIndex] = 0;
+        }
+
+        var students = room.Players.Values
+            .Where(player => player.Role != "Teacher")
+            .OrderBy(_ => Random.Shared.Next())
+            .ToArray();
+        for (var index = 0; index < students.Length; index++)
+        {
+            var teamIndex = index % room.TeamCount;
+            students[index].TeamIndex = teamIndex;
+            room.Teams[teamIndex].Add(students[index].PlayerId);
+        }
     }
 
     private async Task RestartSessionAsync(PlayerSession session, NetworkMessage message)
@@ -651,6 +747,16 @@ internal sealed class TcpGameServer
                 room.QuestionActive = false;
                 room.CurrentQuestionIndex = -1;
                 room.Answers.Clear();
+                if (room.Mode == "TeamBattle")
+                {
+                    AssignTeamsBalanced(room);
+                }
+                if (room.Mode == "BossRaid")
+                {
+                    room.BossCurrentHpPercent = RoomSession.BossMaxHpPercent;
+                    room.BossDefeated = false;
+                    room.RecentCombatLog.Clear();
+                }
                 foreach (var player in room.Players.Values)
                 {
                     player.CorrectCount = 0;
@@ -704,6 +810,17 @@ internal sealed class TcpGameServer
         try
         {
             await Task.Delay(TimeSpan.FromSeconds(3), room.GameCancellation.Token).ConfigureAwait(false);
+
+            if (room.Mode == "TeamBattle")
+            {
+                await RunTeamBattleGameAsync(room).ConfigureAwait(false);
+                return;
+            }
+            if (room.Mode == "BossRaid")
+            {
+                await RunBossRaidGameAsync(room).ConfigureAwait(false);
+                return;
+            }
 
             for (var index = 0; index < room.Questions.Count; index++)
             {
@@ -767,6 +884,177 @@ internal sealed class TcpGameServer
             Console.WriteLine($"Game loop for room {room.RoomCode} failed: {exception}");
             await BroadcastAsync(room, new NetworkMessage { Type = MessageTypes.Error, Error = "Có lỗi khi chạy phòng. Hãy thử tạo phòng mới." }).ConfigureAwait(false);
         }
+    }
+
+    private async Task RunTeamBattleGameAsync(RoomSession room)
+    {
+        DistributeQuestionsToTeams(room);
+        var rounds = room.TeamQuestions.Count == 0 ? 0 : room.TeamQuestions.Values.Max(questions => questions.Count);
+        for (var round = 0; round < rounds; round++)
+        {
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await room.Gate.WaitAsync(room.GameCancellation.Token).ConfigureAwait(false);
+            try
+            {
+                if (!room.Started || room.Ended) return;
+                room.CurrentQuestionIndex = round;
+                room.CurrentQuestionStartedUnixMs = now;
+                room.CurrentQuestionEndsUnixMs = now + room.DurationSeconds * 1000L;
+                room.QuestionActive = true;
+                room.Answers.Clear();
+            }
+            finally { room.Gate.Release(); }
+
+            foreach (var pair in room.Teams)
+            {
+                if (!room.TeamQuestions.TryGetValue(pair.Key, out var questions) || round >= questions.Count) continue;
+                var question = questions[round];
+                foreach (var playerId in pair.Value)
+                {
+                    if (!room.Players.TryGetValue(playerId, out var player)) continue;
+                    player.CurrentAssignedQuestionIndex = room.Questions.FindIndex(candidate => candidate.QuestionId == question.QuestionId);
+                    await SendAsync(player, CreateQuestionStarted(room, question, round, questions.Count, now, pair.Key)).ConfigureAwait(false);
+                }
+            }
+
+            await SendTeamQuestionToTeacherAsync(room, round, rounds, now).ConfigureAwait(false);
+            await SendTeamLeaderboardAsync(room).ConfigureAwait(false);
+            await WaitForQuestionEndAsync(room).ConfigureAwait(false);
+            await EndQuestionAsync(room, room.Questions[0], round).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromSeconds(3), room.GameCancellation.Token).ConfigureAwait(false);
+        }
+        await EndGameAsync(room).ConfigureAwait(false);
+    }
+
+    private async Task RunBossRaidGameAsync(RoomSession room)
+    {
+        await room.Gate.WaitAsync(room.GameCancellation.Token).ConfigureAwait(false);
+        try
+        {
+            room.BossCurrentHpPercent = RoomSession.BossMaxHpPercent;
+            room.BossDefeated = false;
+            room.RecentCombatLog.Clear();
+            DistributeQuestionsToPlayers(room);
+        }
+        finally { room.Gate.Release(); }
+
+        await BroadcastBossStateAsync(room, "Boss xuất hiện! Cả lớp hãy hợp sức!").ConfigureAwait(false);
+        var rounds = room.PlayerQuestionQueues.Count == 0 ? 0 : room.PlayerQuestionQueues.Values.Max(queue => queue.Count);
+        for (var round = 0; round < rounds; round++)
+        {
+            if (room.BossDefeated) break;
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await room.Gate.WaitAsync(room.GameCancellation.Token).ConfigureAwait(false);
+            try
+            {
+                if (!room.Started || room.Ended) return;
+                room.CurrentQuestionIndex = round;
+                room.CurrentQuestionStartedUnixMs = now;
+                room.CurrentQuestionEndsUnixMs = now + room.DurationSeconds * 1000L;
+                room.QuestionActive = true;
+                room.Answers.Clear();
+            }
+            finally { room.Gate.Release(); }
+
+            foreach (var pair in room.PlayerQuestionQueues)
+            {
+                if (pair.Value.Count == 0 || !room.Players.TryGetValue(pair.Key, out var player)) continue;
+                var assignedIndex = pair.Value.Dequeue();
+                player.CurrentAssignedQuestionIndex = assignedIndex;
+                await SendAsync(player, CreateQuestionStarted(room, room.Questions[assignedIndex], round, rounds, now, -1)).ConfigureAwait(false);
+            }
+
+            await SendBossQuestionToTeacherAsync(room, round, rounds, now).ConfigureAwait(false);
+            await BroadcastBossStateAsync(room, $"Lượt {round + 1}/{rounds}").ConfigureAwait(false);
+            await WaitForQuestionEndAsync(room).ConfigureAwait(false);
+            await EndQuestionAsync(room, room.Questions[0], round).ConfigureAwait(false);
+            if (room.BossDefeated) break;
+            await Task.Delay(TimeSpan.FromSeconds(2), room.GameCancellation.Token).ConfigureAwait(false);
+        }
+
+        await BroadcastAsync(room, new NetworkMessage
+        {
+            Type = room.BossDefeated ? MessageTypes.BossDefeated : MessageTypes.BossSurvived,
+            RoomCode = room.RoomCode,
+            Message = room.BossDefeated ? "Cả lớp đã hạ gục Boss Kiến Thức!" : $"Boss sống sót với {room.BossCurrentHpPercent:F1}% HP.",
+            Data = SerializeData(new { bossName = room.BossName, hpPercent = room.BossCurrentHpPercent, defeated = room.BossDefeated })
+        }).ConfigureAwait(false);
+        await EndGameAsync(room).ConfigureAwait(false);
+    }
+
+    private static NetworkMessage CreateQuestionStarted(RoomSession room, QuestionDefinition question, int round, int questionCount, long now, int teamIndex)
+    {
+        return new NetworkMessage
+        {
+            Type = MessageTypes.QuestionStarted,
+            RoomCode = room.RoomCode,
+            RoomName = room.RoomName,
+            QuestionIndex = round,
+            LessonId = room.LessonId,
+            LessonTitle = room.LessonTitle,
+            Mode = room.Mode,
+            DurationSeconds = room.DurationSeconds,
+            TeamIndex = teamIndex >= 0 ? teamIndex : null,
+            TeamCount = room.TeamCount > 0 ? room.TeamCount : null,
+            Data = SerializeData(new
+            {
+                questionId = question.QuestionId,
+                sequenceIndex = question.SequenceIndex,
+                prompt = question.Prompt,
+                options = question.Options,
+                questionCount,
+                serverNowUnixMs = now,
+                endsAtUnixMs = now + room.DurationSeconds * 1000L,
+                teamIndex,
+                teamCount = room.TeamCount,
+                bossHpPercent = room.BossCurrentHpPercent,
+                bossName = room.BossName
+            })
+        };
+    }
+
+    private async Task SendTeamQuestionToTeacherAsync(RoomSession room, int round, int rounds, long now)
+    {
+        var teacher = room.Players.Values.FirstOrDefault(player => player.Role == "Teacher");
+        if (teacher == null) return;
+        var placeholder = new QuestionDefinition { QuestionId = "team-dashboard", Prompt = "Các tổ đang nhận các câu hỏi khác nhau.", Options = new List<string> { "Theo dõi bảng điểm tổ", "", "", "" } };
+        await SendAsync(teacher, CreateQuestionStarted(room, placeholder, round, rounds, now, -1)).ConfigureAwait(false);
+    }
+
+    private async Task SendBossQuestionToTeacherAsync(RoomSession room, int round, int rounds, long now)
+    {
+        var teacher = room.Players.Values.FirstOrDefault(player => player.Role == "Teacher");
+        if (teacher == null) return;
+        var placeholder = new QuestionDefinition { QuestionId = "boss-dashboard", Prompt = "Cả lớp đang cùng chiến đấu với Boss Kiến Thức.", Options = new List<string> { "Theo dõi thanh HP Boss", "", "", "" } };
+        await SendAsync(teacher, CreateQuestionStarted(room, placeholder, round, rounds, now, -1)).ConfigureAwait(false);
+    }
+
+    private async Task WaitForQuestionEndAsync(RoomSession room)
+    {
+        while (true)
+        {
+            if (room.Mode == "BossRaid" && room.BossDefeated) return;
+            var waitMilliseconds = room.CurrentQuestionEndsUnixMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (waitMilliseconds <= 0) return;
+            await Task.Delay((int)Math.Min(250, waitMilliseconds), room.GameCancellation.Token).ConfigureAwait(false);
+        }
+    }
+
+    private static void DistributeQuestionsToTeams(RoomSession room)
+    {
+        room.TeamQuestions.Clear();
+        var shuffled = room.Questions.OrderBy(_ => Random.Shared.Next()).ToArray();
+        for (var teamIndex = 0; teamIndex < room.TeamCount; teamIndex++) room.TeamQuestions[teamIndex] = new List<QuestionDefinition>();
+        for (var index = 0; index < shuffled.Length; index++) room.TeamQuestions[index % room.TeamCount].Add(shuffled[index]);
+    }
+
+    private static void DistributeQuestionsToPlayers(RoomSession room)
+    {
+        room.PlayerQuestionQueues.Clear();
+        var students = room.Players.Values.Where(player => player.Role != "Teacher").OrderBy(player => player.RoomJoinSequence).ToArray();
+        foreach (var student in students) room.PlayerQuestionQueues[student.PlayerId] = new Queue<int>();
+        var questionIndexes = Enumerable.Range(0, room.Questions.Count).OrderBy(_ => Random.Shared.Next()).ToArray();
+        for (var index = 0; index < questionIndexes.Length; index++) room.PlayerQuestionQueues[students[index % students.Length].PlayerId].Enqueue(questionIndexes[index]);
     }
 
     private async Task EndQuestionAsync(RoomSession room, QuestionDefinition question, int questionIndex)
@@ -849,6 +1137,10 @@ internal sealed class TcpGameServer
             {
                 failure = "Câu hỏi đã kết thúc hoặc không còn hiệu lực.";
             }
+            else if (room.Mode == "BossRaid" && room.BossDefeated)
+            {
+                failure = "Boss đã bị hạ gục.";
+            }
             else if (answerIndex < 0 || answerIndex > 3)
             {
                 failure = "Đáp án không hợp lệ.";
@@ -859,7 +1151,16 @@ internal sealed class TcpGameServer
             }
             else
             {
-                var scoredQuestion = room.Questions[room.CurrentQuestionIndex];
+                var scoredQuestionIndex = room.Mode is "TeamBattle" or "BossRaid"
+                    ? session.CurrentAssignedQuestionIndex
+                    : room.CurrentQuestionIndex;
+                if (scoredQuestionIndex < 0 || scoredQuestionIndex >= room.Questions.Count)
+                {
+                    failure = "Không tìm thấy câu hỏi được phân cho bạn.";
+                }
+                else
+                {
+                var scoredQuestion = room.Questions[scoredQuestionIndex];
                 isCorrect = answerIndex == scoredQuestion.CorrectIndex;
                 answerTime = Math.Max(0, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - room.CurrentQuestionStartedUnixMs);
                 var timeLimitMilliseconds = room.DurationSeconds * 1000L;
@@ -882,6 +1183,22 @@ internal sealed class TcpGameServer
                     session.CorrectCount++;
                 }
                 totalScore = session.Score;
+                if (room.Mode == "TeamBattle" && session.TeamIndex >= 0 && room.TeamScores.ContainsKey(session.TeamIndex))
+                {
+                    room.TeamScores[session.TeamIndex] += scoreAwarded;
+                }
+                if (room.Mode == "BossRaid")
+                {
+                    var effect = isCorrect ? 1d + (double)totalScore / 1000d : -1d;
+                    room.BossCurrentHpPercent = Math.Clamp(room.BossCurrentHpPercent - effect, 0d, RoomSession.BossMaxHpPercent);
+                    room.BossDefeated = room.BossCurrentHpPercent <= 0d;
+                    var log = isCorrect
+                        ? $"{session.DisplayName}: Đúng! Boss -{effect:F1}% HP"
+                        : $"{session.DisplayName}: Sai! Boss +1.0% HP";
+                    room.RecentCombatLog.Add(log);
+                    if (room.RecentCombatLog.Count > 10) room.RecentCombatLog.RemoveAt(0);
+                }
+                }
             }
         }
         finally
@@ -895,7 +1212,9 @@ internal sealed class TcpGameServer
             return;
         }
 
-        var question = room.Questions[questionIndex];
+        var question = room.Mode is "TeamBattle" or "BossRaid"
+            ? room.Questions[Math.Clamp(session.CurrentAssignedQuestionIndex, 0, room.Questions.Count - 1)]
+            : room.Questions[questionIndex];
         var feedbackData = SerializeData(new
         {
             accepted = true,
@@ -916,7 +1235,69 @@ internal sealed class TcpGameServer
             Data = feedbackData
         }).ConfigureAwait(false);
 
+        if (room.Mode == "BossRaid")
+        {
+            await BroadcastBossStateAsync(room, isCorrect
+                ? $"{session.DisplayName} gây sát thương cho Boss!"
+                : $"{session.DisplayName} trả lời sai — Boss hồi 1% HP.").ConfigureAwait(false);
+        }
+        if (room.Mode == "TeamBattle")
+        {
+            await SendTeamLeaderboardAsync(room).ConfigureAwait(false);
+        }
         await SendTeacherLeaderboardAsync(room).ConfigureAwait(false);
+    }
+
+    private async Task BroadcastBossStateAsync(RoomSession room, string statusMessage)
+    {
+        string[] combatLog;
+        double hpPercent;
+        bool defeated;
+        await room.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            combatLog = room.RecentCombatLog.ToArray();
+            hpPercent = room.BossCurrentHpPercent;
+            defeated = room.BossDefeated;
+        }
+        finally { room.Gate.Release(); }
+        await BroadcastAsync(room, new NetworkMessage
+        {
+            Type = MessageTypes.BossStateUpdate,
+            RoomCode = room.RoomCode,
+            Data = SerializeData(new { bossName = room.BossName, hpPercent, maxHpPercent = RoomSession.BossMaxHpPercent, defeated, statusMessage, combatLog })
+        }).ConfigureAwait(false);
+    }
+
+    private async Task SendTeamLeaderboardAsync(RoomSession room)
+    {
+        object[] teams;
+        object[] students;
+        await room.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            teams = Enumerable.Range(0, room.TeamCount).Select(teamIndex => new
+            {
+                teamIndex,
+                teamName = $"Tổ {teamIndex + 1}",
+                totalScore = room.TeamScores.TryGetValue(teamIndex, out var score) ? score : 0,
+                memberCount = room.Teams.TryGetValue(teamIndex, out var members) ? members.Count : 0
+            }).OrderByDescending(team => team.totalScore).Cast<object>().ToArray();
+            students = room.Players.Values.Where(player => player.Role != "Teacher")
+                .OrderByDescending(player => player.Score).Select(player => (object)new
+                {
+                    playerId = player.PlayerId, displayName = player.DisplayName, teamIndex = player.TeamIndex,
+                    score = player.Score, correctCount = player.CorrectCount
+                }).ToArray();
+        }
+        finally { room.Gate.Release(); }
+        await BroadcastAsync(room, new NetworkMessage
+        {
+            Type = MessageTypes.TeamLeaderboard,
+            RoomCode = room.RoomCode,
+            TeamCount = room.TeamCount,
+            Data = SerializeData(new { teams, students, questionIndex = room.CurrentQuestionIndex })
+        }).ConfigureAwait(false);
     }
 
     private async Task EndGameAsync(RoomSession room)
@@ -924,6 +1305,8 @@ internal sealed class TcpGameServer
         PlayerSession[] players;
         PlayerSession[] students;
         PlayerSession? teacher;
+        var winningTeamIndex = -1;
+        var winningTeamScore = 0;
         var ranking = new List<object>();
         await room.Gate.WaitAsync().ConfigureAwait(false);
         try
@@ -959,6 +1342,12 @@ internal sealed class TcpGameServer
                     totalQuestions = room.Questions.Count,
                     totalAnswerTimeMilliseconds = students[i].TotalAnswerTimeMilliseconds
                 });
+            }
+            if (room.Mode == "TeamBattle" && room.TeamScores.Count > 0)
+            {
+                var winningTeam = room.TeamScores.OrderByDescending(pair => pair.Value).ThenBy(pair => pair.Key).First();
+                winningTeamIndex = winningTeam.Key;
+                winningTeamScore = winningTeam.Value;
             }
         }
         finally
@@ -1046,10 +1435,13 @@ internal sealed class TcpGameServer
             Message = "Buổi quiz đã kết thúc.",
             Data = SerializeData(new
             {
-                winnerPlayerId = students.Length > 0 ? students[0].PlayerId : string.Empty,
-                winnerName = students.Length > 0 ? students[0].DisplayName : "Chưa có học sinh",
+                winnerPlayerId = winningTeamIndex >= 0 ? string.Empty : (students.Length > 0 ? students[0].PlayerId : string.Empty),
+                winnerName = winningTeamIndex >= 0 ? $"Tổ {winningTeamIndex + 1} chiến thắng" : (students.Length > 0 ? students[0].DisplayName : "Chưa có học sinh"),
                 winnerAvatarKey = students.Length > 0 ? students[0].AvatarKey : "A",
-                winnerScore = students.Length > 0 ? students[0].Score : 0,
+                winnerScore = winningTeamIndex >= 0 ? winningTeamScore : (students.Length > 0 ? students[0].Score : 0),
+                winningTeamIndex,
+                winningTeamScore,
+                bossDefeated = room.BossDefeated,
                 students = ranking
             })
         }).ConfigureAwait(false);
@@ -1133,6 +1525,7 @@ internal sealed class TcpGameServer
         string mode;
         int duration;
         int capacity;
+        int teamCount;
         bool started;
         await room.Gate.WaitAsync().ConfigureAwait(false);
         try
@@ -1148,6 +1541,7 @@ internal sealed class TcpGameServer
                 displayName = player.DisplayName,
                 avatarKey = player.AvatarKey,
                 role = player.Role,
+                teamIndex = player.TeamIndex,
                 seatIndex = player.Role == "Teacher" ? -1 : studentSeat++,
                 joinSequence = player.RoomJoinSequence
             }).ToArray();
@@ -1158,6 +1552,7 @@ internal sealed class TcpGameServer
             mode = room.Mode;
             duration = room.DurationSeconds;
             capacity = room.StudentCapacity;
+            teamCount = room.TeamCount;
             started = room.Started;
         }
         finally
@@ -1177,6 +1572,8 @@ internal sealed class TcpGameServer
                 LessonTitle = lessonTitle,
                 Mode = mode,
                 DurationSeconds = duration,
+                TeamIndex = player.TeamIndex >= 0 ? player.TeamIndex : null,
+                TeamCount = teamCount > 0 ? teamCount : null,
                 Data = SerializeData(new
                 {
                     roomCode,
@@ -1185,6 +1582,8 @@ internal sealed class TcpGameServer
                     players = playerInfos,
                     count = playerInfos.Length,
                     studentCapacity = capacity,
+                    selfTeamIndex = player.TeamIndex,
+                    teamCount,
                     lessonId,
                     lessonTitle,
                     mode,
@@ -1456,6 +1855,14 @@ internal sealed class TcpGameServer
         if (string.Equals(mode, "Exam", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Thi", StringComparison.OrdinalIgnoreCase))
         {
             return "Exam";
+        }
+        if (string.Equals(mode, "TeamBattle", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Đấu tổ đội", StringComparison.OrdinalIgnoreCase))
+        {
+            return "TeamBattle";
+        }
+        if (string.Equals(mode, "BossRaid", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Đoàn kết", StringComparison.OrdinalIgnoreCase))
+        {
+            return "BossRaid";
         }
         return null;
     }

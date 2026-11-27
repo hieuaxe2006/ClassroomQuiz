@@ -24,6 +24,10 @@ namespace ClassroomQuiz.Gameplay
             public int questionCount;
             public long serverNowUnixMs;
             public long endsAtUnixMs;
+            public int teamIndex = -1;
+            public int teamCount;
+            public double bossHpPercent = 100d;
+            public string bossName;
         }
 
         [Serializable]
@@ -116,6 +120,31 @@ namespace ClassroomQuiz.Gameplay
             public long totalAnswerTimeMilliseconds;
         }
 
+        [Serializable]
+        private sealed class BossStateData
+        {
+            public string bossName;
+            public double hpPercent;
+            public bool defeated;
+            public string statusMessage;
+            public string[] combatLog;
+        }
+
+        [Serializable]
+        private sealed class TeamLeaderboardData
+        {
+            public TeamEntry[] teams;
+        }
+
+        [Serializable]
+        private sealed class TeamEntry
+        {
+            public int teamIndex;
+            public string teamName;
+            public int totalScore;
+            public int memberCount;
+        }
+
         private GameplayUiRefs _ui;
         private TcpGameClient _client;
         private string[] _currentOptions = Array.Empty<string>();
@@ -145,8 +174,11 @@ namespace ClassroomQuiz.Gameplay
             _ui.LessonTitle.text = string.IsNullOrWhiteSpace(ClassroomQuizSessionState.LessonTitle)
                 ? "Toán lớp 6"
                 : ClassroomQuizSessionState.LessonTitle;
-            _ui.ModeLabel.text = _mode == "Exam" ? "THI" : "HỌC";
+            _ui.ModeLabel.text = ModeLabel(_mode);
             _ui.StudentScoreText.text = "Điểm: 0";
+            if (_ui.BossPanel != null) _ui.BossPanel.SetActive(_mode == "BossRaid");
+            if (_ui.TeamScorePanel != null) _ui.TeamScorePanel.SetActive(_mode == "TeamBattle");
+            if (_ui.BossOverlay != null) _ui.BossOverlay.SetActive(false);
             _ui.TeacherStatusText.text = "Bảng xếp hạng sẽ cập nhật khi học sinh trả lời.";
             RenderClassroom(ClassroomQuizSessionState.RoomPlayers);
             if (ClassroomQuizSessionState.CountdownEndsAtUnixMs <= 0)
@@ -276,6 +308,18 @@ namespace ClassroomQuiz.Gameplay
                 case "TeacherLeaderboard":
                     SaveTeacherLeaderboard(message);
                     break;
+                case "TeamLeaderboard":
+                    UpdateTeamLeaderboard(message);
+                    break;
+                case "BossStateUpdate":
+                    UpdateBossState(message);
+                    break;
+                case "BossDefeated":
+                    ShowBossOutcome(true, message.Message);
+                    break;
+                case "BossSurvived":
+                    ShowBossOutcome(false, message.Message);
+                    break;
                 case "GameEnded":
                     ShowWinnerAndLoadResults(message);
                     break;
@@ -323,13 +367,23 @@ namespace ClassroomQuiz.Gameplay
             _mode = message.Mode ?? _mode;
             ClassroomQuizSessionState.Mode = _mode;
             ClassroomQuizSessionState.QuestionCount = _questionCount;
+            ClassroomQuizSessionState.TeamIndex = data.teamIndex >= 0 ? data.teamIndex : (message.TeamIndex ?? -1);
+            ClassroomQuizSessionState.TeamCount = data.teamCount > 0 ? data.teamCount : (message.TeamCount ?? ClassroomQuizSessionState.TeamCount);
+            ClassroomQuizSessionState.BossHpPercent = data.bossHpPercent;
+            if (!string.IsNullOrWhiteSpace(data.bossName)) ClassroomQuizSessionState.BossName = data.bossName;
             ClassroomQuizSessionState.DurationSeconds = message.DurationSeconds ?? ClassroomQuizSessionState.DurationSeconds;
             _answeredThisQuestion = false;
             _selectedAnswerIndex = -1;
             _ui.FeedbackPanel.SetActive(false);
             HideQuestionPoints();
             _ui.QuestionCount.text = $"Câu {_questionIndex + 1} / {_questionCount}";
-            _ui.ModeLabel.text = _mode == "Exam" ? "THI" : "HỌC";
+            _ui.ModeLabel.text = ModeLabel(_mode);
+            if (_ui.BossPanel != null) _ui.BossPanel.SetActive(_mode == "BossRaid");
+            if (_ui.TeamScorePanel != null) _ui.TeamScorePanel.SetActive(_mode == "TeamBattle");
+            if (_mode == "TeamBattle" && _ui.TeamLabel != null && ClassroomQuizSessionState.TeamIndex >= 0)
+            {
+                _ui.TeamLabel.text = $"TỔ {ClassroomQuizSessionState.TeamIndex + 1}";
+            }
             _ui.Prompt.text = data.prompt;
             _ui.TeacherQuestionText.text = $"Câu {_questionIndex + 1}/{_questionCount}  ·  {data.prompt}";
             for (var i = 0; i < 4; i++)
@@ -434,6 +488,75 @@ namespace ClassroomQuiz.Gameplay
             {
                 _ui.Status.text = "Câu hỏi đã hết thời gian. Đang chờ câu tiếp theo…";
             }
+        }
+
+        private void UpdateBossState(NetworkMessage message)
+        {
+            BossStateData data = null;
+            try { data = JsonUtility.FromJson<BossStateData>(message.Data); }
+            catch (Exception) { }
+            if (data == null) return;
+            ClassroomQuizSessionState.BossHpPercent = data.hpPercent;
+            ClassroomQuizSessionState.BossDefeated = data.defeated;
+            if (!string.IsNullOrWhiteSpace(data.bossName)) ClassroomQuizSessionState.BossName = data.bossName;
+            if (_ui.BossPanel == null) return;
+            _ui.BossPanel.SetActive(true);
+            if (_ui.BossNameText != null) _ui.BossNameText.text = string.IsNullOrWhiteSpace(data.bossName) ? "BOSS KIẾN THỨC" : data.bossName.ToUpperInvariant();
+            if (_ui.BossHpText != null) _ui.BossHpText.text = $"Boss HP: {data.hpPercent:0.0}%";
+            if (_ui.BossHpBar != null) _ui.BossHpBar.rectTransform.anchorMax = new Vector2(Mathf.Clamp01((float)(data.hpPercent / 100d)), 1f);
+            if (_ui.BossCombatLog != null)
+            {
+                _ui.BossCombatLog.text = !string.IsNullOrWhiteSpace(data.statusMessage)
+                    ? data.statusMessage
+                    : (data.combatLog != null && data.combatLog.Length > 0 ? data.combatLog[data.combatLog.Length - 1] : "Cùng hợp sức chiến đấu!");
+            }
+            if (_ui.BossDamagePreview != null && _role != "Teacher")
+            {
+                _ui.BossDamagePreview.text = "Trả lời đúng để gây sát thương cho Boss!";
+            }
+        }
+
+        private void UpdateTeamLeaderboard(NetworkMessage message)
+        {
+            TeamLeaderboardData data = null;
+            try { data = JsonUtility.FromJson<TeamLeaderboardData>(message.Data); }
+            catch (Exception) { }
+            if (data?.teams == null || _ui.TeamScorePanel == null) return;
+            _ui.TeamScorePanel.SetActive(true);
+            var myTeam = ClassroomQuizSessionState.TeamIndex;
+            for (var index = 0; index < _ui.TeamScoreLabels.Length; index++)
+            {
+                var label = _ui.TeamScoreLabels[index];
+                if (label == null) continue;
+                var team = Array.Find(data.teams, entry => entry != null && entry.teamIndex == index);
+                label.gameObject.SetActive(team != null);
+                if (team != null)
+                {
+                    label.text = $"{team.teamName}: {team.totalScore} điểm · {team.memberCount} HS";
+                    if (team.teamIndex == myTeam && _ui.TeamScoreText != null) _ui.TeamScoreText.text = $"Điểm đội: {team.totalScore}";
+                }
+            }
+        }
+
+        private void ShowBossOutcome(bool defeated, string message)
+        {
+            if (_ui.BossOverlay == null) return;
+            _ui.BossOverlay.SetActive(true);
+            _ui.BossOverlayTitle.text = defeated ? "CHIẾN THẮNG BOSS!" : "BOSS SỐNG SÓT";
+            _ui.BossOverlaySubtitle.text = string.IsNullOrWhiteSpace(message)
+                ? (defeated ? "Cả lớp đã đoàn kết và chiến thắng!" : "Hãy cùng thử lại ở ván sau nhé.")
+                : message;
+        }
+
+        private static string ModeLabel(string mode)
+        {
+            return mode switch
+            {
+                "Exam" => "KIỂM TRA",
+                "TeamBattle" => "ĐẤU TỔ ĐỘI",
+                "BossRaid" => "ĐOÀN KẾT",
+                _ => "HỌC"
+            };
         }
 
         private void RenderClassroom(ClassroomQuizPlayerSnapshot[] players)

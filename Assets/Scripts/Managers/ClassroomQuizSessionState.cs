@@ -44,6 +44,11 @@ namespace ClassroomQuiz.Managers
         public static string LessonTitle { get; set; } = string.Empty;
         public static int DurationSeconds { get; set; } = 15;
         public static int QuestionCount { get; set; }
+        public static int TeamIndex { get; set; } = -1;
+        public static int TeamCount { get; set; }
+        public static double BossHpPercent { get; set; } = 100d;
+        public static string BossName { get; set; } = string.Empty;
+        public static bool BossDefeated { get; set; }
         public static long CountdownEndsAtUnixMs { get; set; }
         public static long ServerClockOffsetMs { get; set; }
         public static string LastPersonalResult { get; set; } = "Chưa có kết quả.";
@@ -84,6 +89,11 @@ namespace ClassroomQuiz.Managers
             LessonTitle = string.Empty;
             DurationSeconds = 15;
             QuestionCount = 0;
+            TeamIndex = -1;
+            TeamCount = 0;
+            BossHpPercent = 100d;
+            BossName = string.Empty;
+            BossDefeated = false;
             CountdownEndsAtUnixMs = 0;
             ServerClockOffsetMs = 0;
             LastFinalStandings = System.Array.Empty<ClassroomQuizStandingSnapshot>();

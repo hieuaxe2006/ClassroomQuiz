@@ -31,6 +31,8 @@ namespace ClassroomQuiz.UI
             public int durationSeconds;
             public int questionCount;
             public bool started;
+            public int selfTeamIndex = -1;
+            public int teamCount;
         }
 
         [Serializable]
@@ -42,6 +44,7 @@ namespace ClassroomQuiz.UI
             public string role;
             public int seatIndex;
             public long joinSequence;
+            public int teamIndex = -1;
         }
 
         [Serializable]
@@ -258,6 +261,7 @@ namespace ClassroomQuiz.UI
             _ui.EditQuestionsButton.onClick.AddListener(OpenQuestionEditor);
             _ui.SaveSettingsButton.onClick.AddListener(SaveSettings);
             _ui.StartGameButton.onClick.AddListener(OnStartGameClicked);
+            if (_ui.AutoAssignTeamsButton != null) _ui.AutoAssignTeamsButton.onClick.AddListener(OnAutoAssignTeamsClicked);
             _ui.QuestionEditorAddButton.onClick.AddListener(AddEditorQuestion);
             _ui.QuestionEditorSaveButton.onClick.AddListener(SaveEditedQuestions);
             _ui.QuestionEditorCancelButton.onClick.AddListener(ShowCreateRoomPanel);
@@ -273,6 +277,25 @@ namespace ClassroomQuiz.UI
 
             _ui.VolumeSlider.onValueChanged.AddListener(value => AudioListener.volume = value);
             _ui.LessonDropdown.onValueChanged.AddListener(_ => UpdateLessonSummary());
+            _ui.ModeDropdown.onValueChanged.AddListener(OnModeChanged);
+            OnModeChanged(_ui.ModeDropdown.value);
+        }
+
+        private void OnModeChanged(int modeIndex)
+        {
+            var isTeamBattle = modeIndex == 1;
+            if (_ui.TeamCountRow != null) RuntimeUiFactory.SetVisible(_ui.TeamCountRow, isTeamBattle);
+        }
+
+        private string SelectedMode()
+        {
+            return _ui.ModeDropdown.value switch
+            {
+                0 => "Exam",
+                1 => "TeamBattle",
+                2 => "BossRaid",
+                _ => "Exam"
+            };
         }
 
         private void ConfigureSettingsDefaults()
@@ -418,7 +441,8 @@ namespace ClassroomQuiz.UI
                 Type = "CreateRoomRequest",
                 RequestId = Guid.NewGuid().ToString("N"),
                 RoomName = _ui.RoomNameInput.text.Trim(),
-                Mode = _ui.ModeDropdown.value == 0 ? "Study" : "Exam",
+                Mode = SelectedMode(),
+                TeamCount = _ui.TeamCountDropdown != null ? _ui.TeamCountDropdown.value + 2 : 2,
                 LessonId = lesson.lessonId,
                 LessonTitle = lesson.title,
                 DurationSeconds = DurationForIndex(_ui.DurationDropdown.value),
@@ -495,6 +519,25 @@ namespace ClassroomQuiz.UI
                 await _tcpClient.SendAsync(new NetworkMessage
                 {
                     Type = "StartGameRequest",
+                    RequestId = Guid.NewGuid().ToString("N"),
+                    RoomCode = ClassroomQuizSessionState.RoomCode
+                });
+            }
+            catch (Exception exception)
+            {
+                SetStatus(exception.Message, RuntimeUiFactory.Red);
+            }
+        }
+
+        private async void OnAutoAssignTeamsClicked()
+        {
+            if (!_tcpClient.IsConnected || !ClassroomQuizSessionState.IsTeacher || ClassroomQuizSessionState.Mode != "TeamBattle") return;
+            SetStatus("Đang chia đội ngẫu nhiên…", RuntimeUiFactory.Muted);
+            try
+            {
+                await _tcpClient.SendAsync(new NetworkMessage
+                {
+                    Type = "AssignTeamsRequest",
                     RequestId = Guid.NewGuid().ToString("N"),
                     RoomCode = ClassroomQuizSessionState.RoomCode
                 });
@@ -595,6 +638,8 @@ namespace ClassroomQuiz.UI
             ClassroomQuizSessionState.LessonTitle = state.lessonTitle ?? string.Empty;
             ClassroomQuizSessionState.DurationSeconds = state.durationSeconds > 0 ? state.durationSeconds : 15;
             ClassroomQuizSessionState.QuestionCount = state.questionCount;
+            ClassroomQuizSessionState.TeamIndex = state.selfTeamIndex;
+            ClassroomQuizSessionState.TeamCount = state.teamCount;
             ClassroomQuizSessionState.RoomPlayers = (state.players ?? Array.Empty<RoomPlayerData>())
                 .Select(player => new ClassroomQuizPlayerSnapshot
                 {
@@ -627,6 +672,7 @@ namespace ClassroomQuiz.UI
             _ui.RosterText.rectTransform.sizeDelta = new Vector2(740, Mathf.Max(120, lines.Count * 38));
             _ui.RoomCodeText.text = ClassroomQuizSessionState.RoomCode;
             _ui.StartGameButton.gameObject.SetActive(ClassroomQuizSessionState.IsTeacher);
+            if (_ui.AutoAssignTeamsButton != null) _ui.AutoAssignTeamsButton.gameObject.SetActive(ClassroomQuizSessionState.IsTeacher && state.mode == "TeamBattle" && !state.started);
             _ui.StartGameButton.interactable = ClassroomQuizSessionState.IsTeacher && _waitingStudentCount >= 2 && !state.started;
             _ui.WaitingStatusText.text = state.started ? "Đang bắt đầu…" : ClassroomQuizSessionState.IsTeacher
                 ? _waitingStudentCount < 2
