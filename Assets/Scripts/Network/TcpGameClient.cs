@@ -221,9 +221,10 @@ namespace ClassroomQuiz.Network
             }
             catch (Exception exception)
             {
-                var message = exception is SocketException
-                    ? $"Không thể kết nối {ServerAddress}:{ServerPort}. Hãy kiểm tra địa chỉ và bảo đảm TCP server đang chạy."
+                var message = exception is SocketException socketException
+                    ? $"Không thể kết nối {ServerAddress}:{ServerPort} (SocketError={socketException.SocketErrorCode}): {socketException.Message}"
                     : exception.Message;
+                Debug.LogError($"[ClassroomQuiz][TCP] ConnectAsync thất bại tới {ServerAddress}:{ServerPort}: {message}");
                 Disconnect(false);
                 SetState(ConnectionState.Failed);
                 ErrorReceived?.Invoke(message);

@@ -3036,7 +3036,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
+  m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -3609,7 +3609,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
+  m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -5565,7 +5565,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
+  m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -13656,7 +13656,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.Image
   m_Material: {fileID: 0}
   m_Color: {r: 1, g: 1, b: 1, a: 1}
-  m_RaycastTarget: 0
+  m_RaycastTarget: 1
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
   m_OnCullStateChanged:
@@ -16922,6 +16922,19 @@ MonoBehaviour:
     StudentPanel: {fileID: 2099580796}
     TeacherPanel: {fileID: 324280550}
     WinnerOverlay: {fileID: 330170565}
+    BossPanel: {fileID: 0}
+    BossHpBar: {fileID: 0}
+    BossHpText: {fileID: 0}
+    BossNameText: {fileID: 0}
+    BossCombatLog: {fileID: 0}
+    BossDamagePreview: {fileID: 0}
+    BossOverlay: {fileID: 0}
+    BossOverlayTitle: {fileID: 0}
+    BossOverlaySubtitle: {fileID: 0}
+    TeamScorePanel: {fileID: 0}
+    TeamLabel: {fileID: 0}
+    TeamScoreText: {fileID: 0}
+    TeamScoreLabels: []
     TeacherLeaderboardContent: {fileID: 1044272020}
     ProgressFill: {fileID: 730393531}
     Answers:

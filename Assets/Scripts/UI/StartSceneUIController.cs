@@ -144,6 +144,7 @@ namespace ClassroomQuiz.UI
         private bool _isConnecting;
         private bool _isSendingRoomRequest;
         private bool _historyDetailsOpen;
+        private string _lastConnectionError = string.Empty;
         private string _pendingAvatar = "A";
         private List<StudyMaterial> _studyMaterials = new List<StudyMaterial>();
 
@@ -267,7 +268,7 @@ namespace ClassroomQuiz.UI
             _ui.QuestionEditorCancelButton.onClick.AddListener(ShowCreateRoomPanel);
             _ui.CopyRoomCodeButton.onClick.AddListener(CopyRoomCode);
             _ui.WaitingLeaveButton.onClick.AddListener(LeaveRoom);
-            _ui.ConnectingRetryButton.onClick.AddListener(OnPlayClicked);
+            _ui.ConnectingRetryButton.onClick.AddListener(OnRetryConnectionClicked);
             _ui.ConnectingBackButton.onClick.AddListener(() =>
             {
                 _isConnecting = false;
@@ -366,26 +367,32 @@ namespace ClassroomQuiz.UI
 
         public async void OnPlayClicked()
         {
+            var address = _ui.ServerAddressInput.text.Trim();
+            var portText = _ui.ServerPortInput.text.Trim();
+            Debug.Log($"[ClassroomQuiz][TCP] Chơi/Kết nối clicked. target={address}:{portText}, state={_tcpClient.State}, connected={_tcpClient.IsConnected}, connecting={_isConnecting}.");
+
             if (_isConnecting)
             {
+                Debug.LogWarning("[ClassroomQuiz][TCP] Bỏ qua yêu cầu kết nối vì một lần thử khác đang chạy.");
                 return;
             }
 
             if (_tcpClient.IsConnected)
             {
+                Debug.Log("[ClassroomQuiz][TCP] Đã có kết nối; mở sảnh phòng.");
                 SetScreen(_ui.RoomHubPanel);
                 return;
             }
 
+            _lastConnectionError = string.Empty;
             _isConnecting = true;
             _ui.ConnectingRetryButton.gameObject.SetActive(false);
-            _ui.ConnectingStatusText.text = "Đang kết nối TCP với server…";
+            _ui.ConnectingStatusText.text = $"Đang kết nối TCP tới {address}:{portText}…";
             RuntimeUiFactory.SetVisible(_ui.ConnectingPanel, true);
-            var address = _ui.ServerAddressInput.text.Trim();
-            var portText = _ui.ServerPortInput.text.Trim();
             if (!int.TryParse(portText, out var port) || port < 1 || port > 65535)
             {
                 _isConnecting = false;
+                Debug.LogError($"[ClassroomQuiz][TCP] Cổng không hợp lệ: '{portText}'.");
                 ShowConnectionFailure("Cổng server phải là số từ 1 đến 65535.");
                 return;
             }
@@ -401,10 +408,15 @@ namespace ClassroomQuiz.UI
                 _isConnecting = false;
                 if (!connected)
                 {
-                    ShowConnectionFailure("Không kết nối được. Kiểm tra server, IP và cổng rồi thử lại.");
+                    var error = string.IsNullOrWhiteSpace(_lastConnectionError)
+                        ? "Kết nối thất bại nhưng client không nhận được chi tiết lỗi. Xem Player.log và cửa sổ TCP server."
+                        : _lastConnectionError;
+                    Debug.LogError($"[ClassroomQuiz][TCP] Kết nối thất bại: {error}");
+                    ShowConnectionFailure(error);
                     return;
                 }
 
+                Debug.Log($"[ClassroomQuiz][TCP] Kết nối và bắt tay server thành công tới {address}:{port}.");
                 RuntimeUiFactory.SetVisible(_ui.ConnectingPanel, false);
                 _ui.HubStatusText.text = $"Đã kết nối {address}:{port}. Tạo phòng hoặc nhập mã phòng.";
                 SetScreen(_ui.RoomHubPanel);
@@ -412,18 +424,29 @@ namespace ClassroomQuiz.UI
             catch (Exception exception)
             {
                 _isConnecting = false;
+                Debug.LogException(exception);
                 ShowConnectionFailure(exception.Message);
             }
         }
 
+        private void OnRetryConnectionClicked()
+        {
+            Debug.Log("[ClassroomQuiz][TCP] Nút Thử lại được nhấn.");
+            _lastConnectionError = string.Empty;
+            OnPlayClicked();
+        }
+
         public async void OnCreateRoomClicked()
         {
+            var selectedLesson = SelectedLesson();
+            Debug.Log($"[ClassroomQuiz][Room] Tạo phòng clicked. connected={_tcpClient.IsConnected}, server={_tcpClient.ServerAddress}:{_tcpClient.ServerPort}, lessonId={selectedLesson?.lessonId}, lessonReady={selectedLesson != null && selectedLesson.IsReadyForRoom}.");
             if (_isSendingRoomRequest)
             {
+                Debug.LogWarning("[ClassroomQuiz][Room] Bỏ qua tạo phòng vì yêu cầu trước vẫn đang chạy.");
                 return;
             }
 
-            var lesson = SelectedLesson();
+            var lesson = selectedLesson;
             if (lesson == null || !lesson.IsReadyForRoom)
             {
                 SetStatus("Bài học cần có 2–5 câu hợp lệ. Hãy chọn bài Sẵn sàng hoặc chỉnh sửa bài.", RuntimeUiFactory.Orange);
@@ -456,9 +479,11 @@ namespace ClassroomQuiz.UI
             try
             {
                 await _tcpClient.SendAsync(message);
+                Debug.Log($"[ClassroomQuiz][Room] Đã gửi CreateRoomRequest. requestId={message.RequestId}, lessonId={message.LessonId}, questionCount={payload.questions?.Count ?? 0}.");
             }
             catch (Exception exception)
             {
+                Debug.LogException(exception);
                 SetStatus(exception.Message, RuntimeUiFactory.Red);
                 _isSendingRoomRequest = false;
                 UpdateLessonSummary();
@@ -470,13 +495,14 @@ namespace ClassroomQuiz.UI
 
         public async void OnJoinRoomClicked()
         {
+            var code = (_ui.RoomCodeInput.text ?? string.Empty).Trim().ToUpperInvariant();
+            Debug.Log($"[ClassroomQuiz][Room] Tìm phòng clicked. connected={_tcpClient.IsConnected}, server={_tcpClient.ServerAddress}:{_tcpClient.ServerPort}, codeLength={code.Length}.");
             if (!_tcpClient.IsConnected)
             {
                 ShowConnectionFailure("Chưa kết nối server. Hãy nhấn Chơi / Kết nối trước.");
                 return;
             }
 
-            var code = (_ui.RoomCodeInput.text ?? string.Empty).Trim().ToUpperInvariant();
             if (code.Length != 6)
             {
                 SetStatus("Mã phòng cần có 6 ký tự.", RuntimeUiFactory.Orange);
@@ -486,16 +512,19 @@ namespace ClassroomQuiz.UI
             SetStatus("Đang tìm phòng…", RuntimeUiFactory.Muted);
             try
             {
-                await _tcpClient.SendAsync(new NetworkMessage
+                var message = new NetworkMessage
                 {
                     Type = "JoinRoomRequest",
                     RequestId = Guid.NewGuid().ToString("N"),
                     RoomCode = code,
                     PlayerName = ClassroomQuizPreferences.GetString("ClassroomQuiz.DisplayName", "Guest")
-                });
+                };
+                await _tcpClient.SendAsync(message);
+                Debug.Log($"[ClassroomQuiz][Room] Đã gửi JoinRoomRequest. requestId={message.RequestId}.");
             }
             catch (Exception exception)
             {
+                Debug.LogException(exception);
                 SetStatus(exception.Message, RuntimeUiFactory.Red);
             }
         }
@@ -581,10 +610,12 @@ namespace ClassroomQuiz.UI
             switch (message.Type)
             {
                 case "Welcome":
+                    Debug.Log($"[ClassroomQuiz][TCP] Welcome nhận được. success={message.Success}, error={(message.Success == true ? string.Empty : message.Error)}.");
                     _ui.HubStatusText.text = message.Message;
                     break;
                 case "CreateRoomResult":
                 case "JoinRoomResult":
+                    Debug.Log($"[ClassroomQuiz][Room] {message.Type} nhận được. success={message.Success}, error={(message.Success == true ? string.Empty : message.Error ?? message.Message)}.");
                     if (message.Success == true)
                     {
                         ClassroomQuizSessionState.RoomCode = message.RoomCode ?? string.Empty;
@@ -606,6 +637,7 @@ namespace ClassroomQuiz.UI
                     ApplyCountdown(message);
                     break;
                 case "Error":
+                    Debug.LogError($"[ClassroomQuiz][Server] Server trả lỗi. type={message.Type}, error={message.Error}, message={message.Message}.");
                     SetStatus(message.Error ?? message.Message ?? "Server báo lỗi.", RuntimeUiFactory.Red);
                     break;
             }
@@ -709,6 +741,8 @@ namespace ClassroomQuiz.UI
 
         private void OnConnectionError(string error)
         {
+            _lastConnectionError = error ?? string.Empty;
+            Debug.LogError($"[ClassroomQuiz][TCP] ConnectionError: {_lastConnectionError}");
             _isConnecting = false;
             if (_activePanel == _ui.ConnectingPanel || _activePanel == _ui.MainPanel)
             {

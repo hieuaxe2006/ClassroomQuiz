@@ -196,10 +196,27 @@ namespace ClassroomQuiz.Gameplay
 
         private void Start()
         {
-            foreach (var answerButton in _ui.Answers)
+            for (var index = 0; index < _ui.Answers.Length; index++)
             {
-                var index = Array.IndexOf(_ui.Answers, answerButton);
-                answerButton.onClick.AddListener(() => SubmitAnswer(index));
+                var answerButton = _ui.Answers[index];
+                if (answerButton == null)
+                {
+                    Debug.LogError($"[ClassroomQuiz][Quiz] Thiếu nút đáp án vị trí {index + 1}.");
+                    continue;
+                }
+
+                if (answerButton.targetGraphic != null)
+                {
+                    answerButton.targetGraphic.raycastTarget = true;
+                }
+                if (_ui.AnswerLabels != null && index < _ui.AnswerLabels.Length && _ui.AnswerLabels[index] != null)
+                {
+                    _ui.AnswerLabels[index].raycastTarget = false;
+                }
+
+                answerButton.interactable = false;
+                var answerIndex = index;
+                answerButton.onClick.AddListener(() => SubmitAnswer(answerIndex));
             }
 
             _client.MessageReceived += OnMessageReceived;
@@ -395,6 +412,7 @@ namespace ClassroomQuiz.Gameplay
             _ui.CountdownOverlay.SetActive(false);
             _ui.Status.text = "Chọn đáp án đúng nhanh nhất. Mỗi câu chỉ nộp một lần.";
             _ui.TeacherStatusText.text = $"Đang mở câu {_questionIndex + 1} trong {_questionCount}. Chọn đúng nhanh để được nhiều điểm hơn.";
+            Debug.Log($"[ClassroomQuiz][Quiz] Câu {_questionIndex + 1}/{_questionCount} đã nhận. role={_role}, options={data.options.Length}, buttonsEnabled={_role != "Teacher"}.");
             UpdateTimer();
         }
 
@@ -418,6 +436,8 @@ namespace ClassroomQuiz.Gameplay
                 }
             }
 
+            Debug.Log($"[ClassroomQuiz][Quiz] Phản hồi đáp án: success={message.Success}, accepted={data?.accepted}, error={message.Error ?? message.Message}.");
+
             if (message.Success != true || data == null || !data.accepted)
             {
                 _answeredThisQuestion = false;
@@ -433,7 +453,7 @@ namespace ClassroomQuiz.Gameplay
             _ui.StudentScoreText.text = $"Điểm: {data.totalScore} ";
             _ui.FeedbackTitle.text = data.correct
                 ? $"CHÍNH XÁC!  +{data.scoreAwarded} ĐIỂM"
-                : "CHƯA CHÍNH XÁC  ·  +0 ĐIỂM";
+                : "Sai + 0 điểm";
             var correctIndex = _mode == "Study" ? data.correctIndex : -1;
             var correctAnswer = correctIndex >= 0 && correctIndex < _currentOptions.Length
                 ? $"{(char)('A' + correctIndex)}. {_currentOptions[correctIndex]}"
@@ -682,8 +702,10 @@ namespace ClassroomQuiz.Gameplay
 
         private async void SubmitAnswer(int answerIndex)
         {
+            Debug.Log($"[ClassroomQuiz][Quiz] Nhấn đáp án {(char)('A' + Mathf.Clamp(answerIndex, 0, 3))}. role={_role}, questionIndex={_questionIndex}, answered={_answeredThisQuestion}, connected={_client.IsConnected}, timeRemaining={HasQuestionTimeRemaining()}.");
             if (_role == "Teacher" || _answeredThisQuestion || _questionIndex < 0 || !_client.IsConnected)
             {
+                Debug.LogWarning("[ClassroomQuiz][Quiz] Đáp án chưa gửi: người chơi không ở trạng thái có thể trả lời.");
                 return;
             }
 
@@ -701,9 +723,11 @@ namespace ClassroomQuiz.Gameplay
                     QuestionIndex = _questionIndex,
                     AnswerIndex = answerIndex
                 });
+                Debug.Log($"[ClassroomQuiz][Quiz] Đã gửi SubmitAnswerRequest cho câu {_questionIndex + 1}, lựa chọn {(char)('A' + answerIndex)}.");
             }
             catch (Exception exception)
             {
+                Debug.LogException(exception);
                 _answeredThisQuestion = false;
                 SetAnswerButtonsInteractable(HasQuestionTimeRemaining());
                 _ui.Status.text = exception.Message;
