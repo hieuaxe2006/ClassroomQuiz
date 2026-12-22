@@ -13,7 +13,7 @@ namespace ClassroomQuiz.Editor
     {
         private const string ResDir = "Assets/Resources/ClassroomQuiz/Sprites";
         private const string UiDir = "Assets/Art/Sprites/ClassroomUI";
-        private const string RanKey = "ClassroomQuiz_Sprites_Applied_V4";
+        private const string RanKey = "ClassroomQuiz_Sprites_Applied_V8";
 
         static ClassroomQuizSpriteApplier()
         {
@@ -63,7 +63,10 @@ namespace ClassroomQuiz.Editor
                     if (importer == null) continue;
 
                     var changed = false;
-                    if (importer.textureType != TextureImporterType.Sprite)
+                    if (importer.textureType != TextureImporterType.Sprite
+                        || importer.spriteImportMode != SpriteImportMode.Single
+                        || !importer.alphaIsTransparency
+                        || importer.mipmapEnabled)
                     {
                         importer.textureType = TextureImporterType.Sprite;
                         importer.spriteImportMode = SpriteImportMode.Single;
@@ -376,14 +379,48 @@ namespace ClassroomQuiz.Editor
             ApplyButtonSprite("Edit Questions", btnBlue);
             ApplyButtonSprite("Edit Questions Button", btnBlue);
 
-            ApplyButtonSprite("Avatar A", btnPurple);
-            ApplyButtonSprite("Avatar B", btnPurple);
-            ApplyButtonSprite("Avatar C", btnPurple);
-            ApplyButtonSprite("Avatar D", btnPurple);
+            // 5. Remove duplicate EventSystems and wire Mode Dropdown + TeamBattle controls + Avatar sprites
+            DisableDuplicateEventSystems();
+            var authoredStartUi = UnityEngine.Object.FindFirstObjectByType<StartSceneUiReferences>(FindObjectsInactive.Include);
+            if (authoredStartUi != null && authoredStartUi.References != null)
+            {
+                StartSceneRuntimeUi.EnsureAuthoredControls(authoredStartUi.References);
+                if (authoredStartUi.References.ModeDropdown != null)
+                {
+                    authoredStartUi.References.ModeDropdown.SetValueWithoutNotify(0);
+                    authoredStartUi.References.ModeDropdown.RefreshShownValue();
+                    EditorUtility.SetDirty(authoredStartUi.References.ModeDropdown);
+                }
+                if (authoredStartUi.References.TeamCountRow != null)
+                {
+                    authoredStartUi.References.TeamCountRow.SetActive(false);
+                    EditorUtility.SetDirty(authoredStartUi.References.TeamCountRow);
+                }
+                if (authoredStartUi.References.AutoAssignTeamsButton != null)
+                {
+                    authoredStartUi.References.AutoAssignTeamsButton.gameObject.SetActive(false);
+                    EditorUtility.SetDirty(authoredStartUi.References.AutoAssignTeamsButton.gameObject);
+                }
+                EditorUtility.SetDirty(authoredStartUi);
+            }
 
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            Debug.Log("<color=green>[ClassroomQuiz] StartScene updated with colorful classroom buttons & chalkboard frame.</color>");
+            Debug.Log("<color=green>[ClassroomQuiz] StartScene updated with colorful classroom buttons, avatar sprites, chalkboard frame & fixed Mode Dropdown.</color>");
+        }
+
+        private static void DisableDuplicateEventSystems()
+        {
+            var eventSystems = UnityEngine.Object.FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsSortMode.None);
+            if (eventSystems == null || eventSystems.Length <= 1) return;
+            for (var i = 1; i < eventSystems.Length; i++)
+            {
+                if (eventSystems[i] != null)
+                {
+                    eventSystems[i].gameObject.SetActive(false);
+                    EditorUtility.SetDirty(eventSystems[i].gameObject);
+                }
+            }
         }
 
         private static void SetTextColorByName(Transform parent, string name, Color color)
@@ -540,9 +577,17 @@ namespace ClassroomQuiz.Editor
                 }
             }
 
+            // 7. Wire Teacher/Student/Winner avatar sprite placeholders
+            var authoredGameplayUi = UnityEngine.Object.FindFirstObjectByType<GameplayUiReferences>(FindObjectsInactive.Include);
+            if (authoredGameplayUi != null && authoredGameplayUi.References != null)
+            {
+                GameplayRuntimeUi.EnsureAuthoredControls(authoredGameplayUi.References);
+                EditorUtility.SetDirty(authoredGameplayUi);
+            }
+
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
-            Debug.Log("[ClassroomQuiz] GamePlay scene updated with classroom sprites.");
+            Debug.Log("[ClassroomQuiz] GamePlay scene updated with classroom & avatar sprites.");
         }
 
         public static void ApplyToEndScene()

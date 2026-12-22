@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using ClassroomQuiz.Data;
+using ClassroomQuiz.Network;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -43,10 +44,15 @@ namespace ClassroomQuiz.UI
         public TMP_Text ConnectingStatusText;
         public TMP_Text EditorStatusText;
         public TMP_Dropdown ModeDropdown;
+        public Button[] ModeChoiceButtons;
+        public TMP_Text ModeDescriptionText;
         public TMP_Dropdown TeamCountDropdown;
+        public Button[] TeamCountButtons;
         public GameObject TeamCountRow;
         public TMP_Dropdown DurationDropdown;
+        public Button[] DurationChoiceButtons;
         public TMP_Dropdown LessonDropdown;
+        public RectTransform LessonListContent;
         public TMP_Dropdown QuestionSetDropdown;
         public TMP_InputField RoomCodeInput;
         public TMP_InputField RoomNameInput;
@@ -68,6 +74,7 @@ namespace ClassroomQuiz.UI
         public RectTransform RosterContent;
         public RectTransform QuestionEditorContent;
         public TMP_Text AvatarPreview;
+        public Image AvatarPreviewImage;
         public Image ConnectingProgressFill;
         public Button PlayButton;
         public Button CharacterButton;
@@ -101,8 +108,33 @@ namespace ClassroomQuiz.UI
         public TMP_InputField Prompt;
         public TMP_InputField Explanation;
         public TMP_Dropdown CorrectAnswer;
+        public int CorrectAnswerIndex;
+        public Button[] CorrectAnswerButtons;
         public List<TMP_InputField> Options = new List<TMP_InputField>(4);
         public Button RemoveButton;
+
+        public void SetCorrectAnswerIndex(int index)
+        {
+            CorrectAnswerIndex = Mathf.Clamp(index, 0, 3);
+            if (CorrectAnswer != null)
+            {
+                CorrectAnswer.SetValueWithoutNotify(CorrectAnswerIndex);
+                CorrectAnswer.RefreshShownValue();
+            }
+            if (CorrectAnswerButtons != null)
+            {
+                for (var i = 0; i < CorrectAnswerButtons.Length; i++)
+                {
+                    var btn = CorrectAnswerButtons[i];
+                    if (btn == null) continue;
+                    var selected = i == CorrectAnswerIndex;
+                    var outline = btn.GetComponent<Outline>();
+                    if (outline != null) outline.enabled = selected;
+                    var img = btn.GetComponent<Image>();
+                    if (img != null) img.color = selected ? Color.white : new Color(0.75f, 0.78f, 0.84f, 0.9f);
+                }
+            }
+        }
 
         public LessonQuestionData Build(int lessonId, string lessonTitle, int sequenceIndex)
         {
@@ -112,14 +144,14 @@ namespace ClassroomQuiz.UI
                 lessonTitle = lessonTitle,
                 questionId = $"lesson-{lessonId}-question-{sequenceIndex}",
                 sequenceIndex = sequenceIndex,
-                prompt = Prompt.text.Trim(),
-                correctIndex = CorrectAnswer.value,
-                explanation = Explanation.text.Trim(),
+                prompt = Prompt != null ? Prompt.text.Trim() : string.Empty,
+                correctIndex = Mathf.Clamp(CorrectAnswerIndex, 0, 3),
+                explanation = Explanation != null ? Explanation.text.Trim() : string.Empty,
                 options = new List<string>(4)
             };
             foreach (var option in Options)
             {
-                question.options.Add(option.text.Trim());
+                question.options.Add(option != null ? option.text.Trim() : string.Empty);
             }
             return question;
         }
@@ -134,6 +166,8 @@ namespace ClassroomQuiz.UI
             {
                 EnsureModeControls(authoredUi.References);
                 EnsureWaitingRoomControls(authoredUi.References);
+                EnsureCharacterAvatarVisuals(authoredUi.References);
+                EnsureQuestionEditorControls(authoredUi.References);
                 return authoredUi.References;
             }
 
@@ -150,16 +184,104 @@ namespace ClassroomQuiz.UI
             BuildJoinRoom(refs);
             BuildWaitingRoom(refs);
             EnsureWaitingRoomControls(refs);
+            EnsureCharacterAvatarVisuals(refs);
             BuildConnecting(refs);
             BuildQuestionEditor(refs);
+            EnsureQuestionEditorControls(refs);
             ShowOnly(refs, refs.MainPanel);
             refs.Canvas.gameObject.AddComponent<StartSceneUiReferences>().SetReferences(refs);
             return refs;
         }
 
+        public static void EnsureAuthoredControls(StartSceneUiRefs refs)
+        {
+            if (refs == null) return;
+            EnsureModeControls(refs);
+            EnsureWaitingRoomControls(refs);
+            EnsureCharacterAvatarVisuals(refs);
+            EnsureQuestionEditorControls(refs);
+        }
+
+        private static void EnsureQuestionEditorControls(StartSceneUiRefs refs)
+        {
+            if (refs == null || refs.QuestionEditorPanel == null) return;
+
+            var panel = refs.QuestionEditorPanel.transform;
+            var title = panel.Find("Title")?.GetComponent<TMP_Text>();
+            if (title != null)
+            {
+                title.color = RuntimeUiFactory.Gold;
+                title.raycastTarget = false;
+            }
+            var nameLabel = panel.Find("Lesson Name Label")?.GetComponent<TMP_Text>();
+            if (nameLabel != null)
+            {
+                nameLabel.color = Color.white;
+                nameLabel.raycastTarget = false;
+            }
+
+            // Fix overlapping footer layout so EditorStatusText NEVER blocks Add/Save buttons
+            if (refs.QuestionEditorAddButton != null)
+            {
+                var r = refs.QuestionEditorAddButton.GetComponent<RectTransform>();
+                if (r != null)
+                {
+                    r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+                    r.sizeDelta = new Vector2(260, 56);
+                    r.anchoredPosition = new Vector2(-520, -390);
+                }
+                refs.QuestionEditorAddButton.transform.SetAsLastSibling();
+                var lbl = refs.QuestionEditorAddButton.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null) lbl.raycastTarget = false;
+            }
+
+            if (refs.QuestionEditorSaveButton != null)
+            {
+                var r = refs.QuestionEditorSaveButton.GetComponent<RectTransform>();
+                if (r != null)
+                {
+                    r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+                    r.sizeDelta = new Vector2(240, 56);
+                    r.anchoredPosition = new Vector2(530, -390);
+                }
+                refs.QuestionEditorSaveButton.transform.SetAsLastSibling();
+                var lbl = refs.QuestionEditorSaveButton.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null) lbl.raycastTarget = false;
+            }
+
+            if (refs.EditorStatusText != null)
+            {
+                var r = refs.EditorStatusText.rectTransform;
+                r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+                r.sizeDelta = new Vector2(740, 58);
+                r.anchoredPosition = new Vector2(0, -390);
+                refs.EditorStatusText.raycastTarget = false;
+                refs.EditorStatusText.color = Color.white;
+                refs.EditorStatusText.alignment = TextAlignmentOptions.Center;
+            }
+
+            if (refs.QuestionEditorCancelButton != null)
+            {
+                var lbl = refs.QuestionEditorCancelButton.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null) lbl.raycastTarget = false;
+                refs.QuestionEditorCancelButton.transform.SetAsLastSibling();
+            }
+
+            if (refs.QuestionEditorContent != null)
+            {
+                var scroll = panel.Find("Question Editor Scroll") as RectTransform;
+                if (scroll != null)
+                {
+                    scroll.sizeDelta = new Vector2(1320, 640);
+                    scroll.anchoredPosition = new Vector2(0, 10);
+                }
+            }
+        }
+
         private static void EnsureModeControls(StartSceneUiRefs refs)
         {
             if (refs == null || refs.ModeDropdown == null) return;
+            var currentIndex = Mathf.Clamp(refs.ModeDropdown.value, 0, 2);
             refs.ModeDropdown.ClearOptions();
             refs.ModeDropdown.AddOptions(new List<TMP_Dropdown.OptionData>
             {
@@ -167,25 +289,381 @@ namespace ClassroomQuiz.UI
                 new TMP_Dropdown.OptionData("Đấu tổ đội"),
                 new TMP_Dropdown.OptionData("Đoàn kết")
             });
-            refs.ModeDropdown.SetValueWithoutNotify(Mathf.Clamp(refs.ModeDropdown.value, 0, 2));
+            refs.ModeDropdown.SetValueWithoutNotify(currentIndex);
             refs.ModeDropdown.RefreshShownValue();
 
-            if (refs.TeamCountRow != null && refs.TeamCountDropdown != null) return;
             var parent = refs.ModeDropdown.transform.parent;
             if (parent == null) return;
-            refs.TeamCountRow = new GameObject("Team Count Row", typeof(RectTransform));
-            refs.TeamCountRow.transform.SetParent(parent, false);
-            var rowRect = refs.TeamCountRow.GetComponent<RectTransform>();
-            rowRect.anchorMin = rowRect.anchorMax = new Vector2(0.5f, 0.5f);
-            rowRect.sizeDelta = new Vector2(500, 92);
-            rowRect.anchoredPosition = new Vector2(0, 61);
-            RuntimeUiFactory.Label(refs.TeamCountRow.transform, "Team Count Label", "Số đội", new Vector2(500, 32), new Vector2(0, 30), 19, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
-            refs.TeamCountDropdown = RuntimeUiFactory.Dropdown(refs.TeamCountRow.transform, "Team Count Dropdown", new[] { "2 đội", "3 đội", "4 đội" }, new Vector2(500, 52), new Vector2(0, -14));
-            refs.TeamCountRow.SetActive(false);
 
-            MoveExistingControl(parent, "Duration Label", new Vector2(0, -54));
-            MoveExistingControl(parent, "Duration Dropdown", new Vector2(0, -102));
-            MoveExistingControl(parent, "Teacher Note", new Vector2(0, -205));
+            // Hide the fragile TMP_Dropdown and replace with direct, crisp, single-click 3D mode buttons
+            refs.ModeDropdown.gameObject.SetActive(false);
+
+            var modeLabels = new[] { "Kiểm tra", "Đấu tổ đội", "Đoàn kết" };
+            var modeRow = parent.Find("Mode Choice Row");
+            if (modeRow == null)
+            {
+                var rowGo = new GameObject("Mode Choice Row", typeof(RectTransform));
+                rowGo.transform.SetParent(parent, false);
+                modeRow = rowGo.transform;
+            }
+            var modeRowRect = modeRow.GetComponent<RectTransform>();
+            modeRowRect.anchorMin = modeRowRect.anchorMax = new Vector2(0.5f, 0.5f);
+            modeRowRect.sizeDelta = new Vector2(520, 62);
+            modeRowRect.anchoredPosition = new Vector2(0, 118);
+            modeRow.gameObject.SetActive(true);
+
+            var modeColors = new[] { RuntimeUiFactory.Blue, RuntimeUiFactory.Purple, RuntimeUiFactory.Cyan };
+            refs.ModeChoiceButtons = new Button[modeLabels.Length];
+            for (var i = 0; i < modeLabels.Length; i++)
+            {
+                var btnName = $"Mode Button {i}";
+                var existingBtn = modeRow.Find(btnName);
+                Button btn;
+                if (existingBtn != null)
+                {
+                    btn = existingBtn.GetComponent<Button>();
+                }
+                else
+                {
+                    btn = RuntimeUiFactory.Button(modeRow, btnName, modeLabels[i], new Vector2(164, 54), Vector2.zero, modeColors[i], null, fontSize: 19);
+                }
+                var bRect = btn.GetComponent<RectTransform>();
+                if (bRect != null)
+                {
+                    bRect.anchorMin = bRect.anchorMax = new Vector2(0.5f, 0.5f);
+                    bRect.sizeDelta = new Vector2(164, 54);
+                    bRect.anchoredPosition = new Vector2(-174 + i * 174, 0);
+                }
+                var bTxt = btn.GetComponentInChildren<TMP_Text>(true);
+                if (bTxt != null)
+                {
+                    bTxt.text = modeLabels[i];
+                    bTxt.fontSize = 19;
+                    bTxt.raycastTarget = false;
+                }
+                var outline = btn.GetComponent<Outline>() ?? btn.gameObject.AddComponent<Outline>();
+                outline.effectColor = RuntimeUiFactory.Gold;
+                outline.effectDistance = new Vector2(4, -4);
+                outline.enabled = i == currentIndex;
+                btn.interactable = true;
+                refs.ModeChoiceButtons[i] = btn;
+            }
+
+            var descTransform = parent.Find("Mode Description");
+            if (descTransform != null)
+            {
+                refs.ModeDescriptionText = descTransform.GetComponent<TMP_Text>();
+            }
+            else
+            {
+                refs.ModeDescriptionText = RuntimeUiFactory.Label(parent, "Mode Description", "Kiểm tra cá nhân — trả lời nhanh, điểm cao.", new Vector2(520, 32), new Vector2(0, 74), 16, RuntimeUiFactory.Muted, TextAlignmentOptions.Center);
+            }
+            if (refs.ModeDescriptionText != null)
+            {
+                refs.ModeDescriptionText.rectTransform.anchoredPosition = new Vector2(0, 74);
+                refs.ModeDescriptionText.raycastTarget = false;
+            }
+
+            // Ensure Team Count Row with direct 2/3/4 team buttons (no dropdown popup bug)
+            if (refs.TeamCountRow == null)
+            {
+                var existingRow = parent.Find("Team Count Row");
+                if (existingRow != null)
+                {
+                    refs.TeamCountRow = existingRow.gameObject;
+                    refs.TeamCountDropdown = existingRow.GetComponentInChildren<TMP_Dropdown>(true);
+                }
+            }
+            if (refs.TeamCountRow == null)
+            {
+                refs.TeamCountRow = new GameObject("Team Count Row", typeof(RectTransform));
+                refs.TeamCountRow.transform.SetParent(parent, false);
+                RuntimeUiFactory.Label(refs.TeamCountRow.transform, "Team Count Label", "Số đội", new Vector2(520, 28), new Vector2(0, 28), 18, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
+                refs.TeamCountDropdown = RuntimeUiFactory.Dropdown(refs.TeamCountRow.transform, "Team Count Dropdown", new[] { "2 đội", "3 đội", "4 đội" }, new Vector2(500, 48), new Vector2(0, -14));
+            }
+
+            var rowRect = refs.TeamCountRow.GetComponent<RectTransform>();
+            if (rowRect != null)
+            {
+                rowRect.anchorMin = rowRect.anchorMax = new Vector2(0.5f, 0.5f);
+                rowRect.sizeDelta = new Vector2(520, 82);
+                rowRect.anchoredPosition = new Vector2(0, 20);
+            }
+            if (refs.TeamCountDropdown != null)
+            {
+                refs.TeamCountDropdown.gameObject.SetActive(false);
+            }
+
+            var teamLabels = new[] { "2 đội", "3 đội", "4 đội" };
+            refs.TeamCountButtons = new Button[teamLabels.Length];
+            var selectedTeamIdx = refs.TeamCountDropdown != null ? Mathf.Clamp(refs.TeamCountDropdown.value, 0, 2) : 0;
+            for (var i = 0; i < teamLabels.Length; i++)
+            {
+                var tBtnName = $"Team Count Button {i}";
+                var existingTBtn = refs.TeamCountRow.transform.Find(tBtnName);
+                Button tBtn = existingTBtn != null
+                    ? existingTBtn.GetComponent<Button>()
+                    : RuntimeUiFactory.Button(refs.TeamCountRow.transform, tBtnName, teamLabels[i], new Vector2(154, 44), Vector2.zero, RuntimeUiFactory.Purple, null, fontSize: 18);
+                var tRect = tBtn.GetComponent<RectTransform>();
+                if (tRect != null)
+                {
+                    tRect.anchorMin = tRect.anchorMax = new Vector2(0.5f, 0.5f);
+                    tRect.sizeDelta = new Vector2(154, 44);
+                    tRect.anchoredPosition = new Vector2(-168 + i * 168, -14);
+                }
+                var tTxt = tBtn.GetComponentInChildren<TMP_Text>(true);
+                if (tTxt != null)
+                {
+                    tTxt.text = teamLabels[i];
+                    tTxt.raycastTarget = false;
+                }
+                var tOutline = tBtn.GetComponent<Outline>() ?? tBtn.gameObject.AddComponent<Outline>();
+                tOutline.effectColor = RuntimeUiFactory.Gold;
+                tOutline.effectDistance = new Vector2(3, -3);
+                tOutline.enabled = i == selectedTeamIdx;
+                tBtn.interactable = true;
+                refs.TeamCountButtons[i] = tBtn;
+            }
+
+            MoveExistingControl(parent, "Room Name", new Vector2(0, 226));
+            MoveExistingControl(parent, "Mode Label", new Vector2(0, 170));
+            MoveExistingControl(parent, "Duration Label", new Vector2(0, -52));
+            MoveExistingControl(parent, "Duration Dropdown", new Vector2(0, -98));
+            MoveExistingControl(parent, "Teacher Note", new Vector2(0, -198));
+
+            // Replace fragile DurationDropdown with direct 1-click buttons (5s, 10s, 15s, 20s)
+            if (refs.DurationDropdown != null)
+            {
+                refs.DurationDropdown.gameObject.SetActive(false);
+                var durRow = parent.Find("Duration Choice Row");
+                if (durRow == null)
+                {
+                    var durGo = new GameObject("Duration Choice Row", typeof(RectTransform));
+                    durGo.transform.SetParent(parent, false);
+                    durRow = durGo.transform;
+                }
+                var durRowRect = durRow.GetComponent<RectTransform>();
+                durRowRect.anchorMin = durRowRect.anchorMax = new Vector2(0.5f, 0.5f);
+                durRowRect.sizeDelta = new Vector2(520, 56);
+                durRowRect.anchoredPosition = new Vector2(0, -100);
+                durRow.gameObject.SetActive(true);
+
+                var durLabels = new[] { "5 giây", "10 giây", "15 giây", "20 giây" };
+                refs.DurationChoiceButtons = new Button[durLabels.Length];
+                var curDurIdx = Mathf.Clamp(refs.DurationDropdown.value, 0, durLabels.Length - 1);
+                for (var i = 0; i < durLabels.Length; i++)
+                {
+                    var dBtnName = $"Duration Button {i}";
+                    var existingDBtn = durRow.Find(dBtnName);
+                    Button dBtn = existingDBtn != null
+                        ? existingDBtn.GetComponent<Button>()
+                        : RuntimeUiFactory.Button(durRow, dBtnName, durLabels[i], new Vector2(122, 46), Vector2.zero, RuntimeUiFactory.Cyan, null, fontSize: 17);
+                    var dRect = dBtn.GetComponent<RectTransform>();
+                    if (dRect != null)
+                    {
+                        dRect.anchorMin = dRect.anchorMax = new Vector2(0.5f, 0.5f);
+                        dRect.sizeDelta = new Vector2(122, 46);
+                        dRect.anchoredPosition = new Vector2(-195 + i * 130, 0);
+                    }
+                    var dTxt = dBtn.GetComponentInChildren<TMP_Text>(true);
+                    if (dTxt != null)
+                    {
+                        dTxt.text = durLabels[i];
+                        dTxt.fontSize = 17;
+                        dTxt.raycastTarget = false;
+                    }
+                    var dOutline = dBtn.GetComponent<Outline>() ?? dBtn.gameObject.AddComponent<Outline>();
+                    dOutline.effectColor = RuntimeUiFactory.Gold;
+                    dOutline.effectDistance = new Vector2(3, -3);
+                    dOutline.enabled = i == curDurIdx;
+                    dBtn.interactable = true;
+                    refs.DurationChoiceButtons[i] = dBtn;
+                }
+            }
+
+            // Replace fragile LessonDropdown with a scrollable direct-click lesson list
+            EnsureLessonPickerControls(refs);
+
+            refs.TeamCountRow.SetActive(currentIndex == 1);
+        }
+
+        private static void EnsureLessonPickerControls(StartSceneUiRefs refs)
+        {
+            if (refs == null || refs.LessonDropdown == null) return;
+            var rightCol = refs.LessonDropdown.transform.parent;
+            if (rightCol == null) return;
+
+            refs.LessonDropdown.gameObject.SetActive(false);
+            if (refs.QuestionSetDropdown != null) refs.QuestionSetDropdown.gameObject.SetActive(false);
+            var qsLabel = rightCol.Find("Question Set Label");
+            if (qsLabel != null) qsLabel.gameObject.SetActive(false);
+
+            MoveExistingControl(rightCol, "Lesson Label", new Vector2(0, 224));
+            var lessonLabel = rightCol.Find("Lesson Label")?.GetComponent<TMP_Text>();
+            if (lessonLabel != null)
+            {
+                lessonLabel.text = "Chọn bài giảng (cuộn & bấm chọn)";
+                lessonLabel.raycastTarget = false;
+            }
+
+            var existingScroll = rightCol.Find("Lesson Choice Scroll");
+            if (existingScroll != null)
+            {
+                var content = existingScroll.Find("Viewport/Content") as RectTransform;
+                if (content != null)
+                {
+                    refs.LessonListContent = content;
+                }
+                existingScroll.gameObject.SetActive(true);
+                var sRect = existingScroll.GetComponent<RectTransform>();
+                if (sRect != null)
+                {
+                    sRect.anchorMin = sRect.anchorMax = new Vector2(0.5f, 0.5f);
+                    sRect.sizeDelta = new Vector2(540, 352);
+                    sRect.anchoredPosition = new Vector2(0, 18);
+                }
+            }
+            else
+            {
+                refs.LessonListContent = RuntimeUiFactory.ScrollContent(rightCol, "Lesson Choice Scroll", new Vector2(540, 352), new Vector2(0, 18), out _);
+                var scrollImg = refs.LessonListContent.parent.parent.GetComponent<Image>();
+                if (scrollImg != null)
+                {
+                    scrollImg.color = new Color(0.95f, 0.97f, 1f, 0.92f);
+                }
+            }
+
+            MoveExistingControl(rightCol, "Edit Questions", new Vector2(0, -206));
+        }
+
+        private static void EnsureDropdownSorting(TMP_Dropdown dropdown)
+        {
+            if (dropdown == null) return;
+            var caption = dropdown.captionText;
+            if (caption != null) caption.raycastTarget = false;
+            var arrow = dropdown.transform.Find("Arrow");
+            if (arrow != null)
+            {
+                var arrowText = arrow.GetComponent<TMP_Text>();
+                if (arrowText != null) arrowText.raycastTarget = false;
+            }
+            if (dropdown.template != null)
+            {
+                var item = dropdown.template.Find("Viewport/Content/Item");
+                if (item != null)
+                {
+                    var toggle = item.GetComponent<Toggle>();
+                    if (toggle != null)
+                    {
+                        toggle.interactable = true;
+                        if (toggle.targetGraphic != null) toggle.targetGraphic.raycastTarget = true;
+                    }
+                    var itemLabel = item.Find("Item Label");
+                    if (itemLabel != null)
+                    {
+                        var labelText = itemLabel.GetComponent<TMP_Text>();
+                        if (labelText != null) labelText.raycastTarget = false;
+                    }
+                }
+            }
+        }
+
+        private static void EnsureCharacterAvatarVisuals(StartSceneUiRefs refs)
+        {
+            if (refs == null || refs.CharacterPanel == null) return;
+
+            var card = refs.CharacterPanel.transform.Find("Card");
+            if (card != null)
+            {
+                var cardRect = card.GetComponent<RectTransform>();
+                if (cardRect != null)
+                {
+                    cardRect.sizeDelta = new Vector2(1140, 820);
+                }
+            }
+
+            MoveExistingControl(refs.CharacterPanel.transform, "Title", new Vector2(0, 336));
+            MoveExistingControl(refs.CharacterPanel.transform, "Hint", new Vector2(0, 286));
+            var title = refs.CharacterPanel.transform.Find("Title")?.GetComponent<TMP_Text>();
+            if (title != null) title.text = "Chọn nhân vật (2 Nam · 2 Nữ)";
+            var hint = refs.CharacterPanel.transform.Find("Hint")?.GetComponent<TMP_Text>();
+            if (hint != null) hint.text = "Chọn nhân vật bên dưới — avatar tương ứng sẽ hiển thị trong phòng học và bảng xếp hạng.";
+
+            if (refs.AvatarPreview != null)
+            {
+                var previewRect = refs.AvatarPreview.rectTransform;
+                refs.AvatarPreviewImage = ClassroomQuizAvatarCatalog.EnsureChildImage(
+                    refs.CharacterPanel.transform,
+                    "Avatar Preview Sprite",
+                    new Vector2(180, 180),
+                    new Vector2(0, 166));
+                var savedAvatar = ClassroomQuizAvatarCatalog.NormalizeStudentKey(ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A"));
+                var avatarSprite = ClassroomQuizAvatarCatalog.GetStudentSprite(savedAvatar);
+                if (avatarSprite != null && refs.AvatarPreviewImage != null)
+                {
+                    refs.AvatarPreviewImage.sprite = avatarSprite;
+                    refs.AvatarPreviewImage.color = Color.white;
+                    refs.AvatarPreview.fontSize = 23;
+                    refs.AvatarPreview.color = RuntimeUiFactory.Gold;
+                    refs.AvatarPreview.text = $"Avatar của bạn: {ClassroomQuizAvatarCatalog.DisplayNameForKey(savedAvatar)}";
+                    previewRect.sizeDelta = new Vector2(560, 42);
+                    previewRect.anchoredPosition = new Vector2(0, 50);
+                }
+            }
+
+            if (refs.AvatarChoiceButtons == null || refs.AvatarChoices == null) return;
+            for (var i = 0; i < refs.AvatarChoiceButtons.Length && i < refs.AvatarChoices.Length; i++)
+            {
+                var button = refs.AvatarChoiceButtons[i];
+                if (button == null) continue;
+                var key = ClassroomQuizAvatarCatalog.NormalizeStudentKey(refs.AvatarChoices[i]);
+                var charSprite = ClassroomQuizAvatarCatalog.GetStudentCharacterSprite(key);
+                var btnRect = button.GetComponent<RectTransform>();
+                if (btnRect != null)
+                {
+                    btnRect.sizeDelta = new Vector2(174, 232);
+                    btnRect.anchoredPosition = new Vector2(-300 + i * 200, -104);
+                }
+
+                if (charSprite != null)
+                {
+                    var img = button.GetComponent<Image>();
+                    if (img != null)
+                    {
+                        img.sprite = charSprite;
+                        img.type = Image.Type.Simple;
+                        img.preserveAspect = true;
+                        img.color = Color.white;
+                    }
+                    button.colors = new ColorBlock
+                    {
+                        normalColor = Color.white,
+                        highlightedColor = new Color(1f, 1f, 0.92f, 1f),
+                        pressedColor = new Color(0.9f, 0.9f, 0.9f, 1f),
+                        selectedColor = Color.white,
+                        disabledColor = new Color(1f, 1f, 1f, 0.45f),
+                        colorMultiplier = 1f,
+                        fadeDuration = 0.1f
+                    };
+                    var label = button.GetComponentInChildren<TMP_Text>(true);
+                    if (label != null)
+                    {
+                        label.text = string.Empty;
+                        label.raycastTarget = false;
+                    }
+                }
+
+                var outline = button.GetComponent<Outline>();
+                if (outline == null) outline = button.gameObject.AddComponent<Outline>();
+                outline.effectColor = RuntimeUiFactory.Hex("F1C40F");
+                outline.effectDistance = new Vector2(6, -6);
+            }
+
+            if (refs.CharacterConfirmButton != null)
+            {
+                var confirmRect = refs.CharacterConfirmButton.GetComponent<RectTransform>();
+                if (confirmRect != null) confirmRect.anchoredPosition = new Vector2(0, -304);
+            }
         }
 
         private static void MoveExistingControl(Transform parent, string childName, Vector2 position)
@@ -433,12 +911,18 @@ namespace ClassroomQuiz.UI
 
         public static QuestionEditorRow BuildQuestionRow(RectTransform content, LessonQuestionData question, int index, Action onRemove)
         {
-            var card = RuntimeUiFactory.Rect(content, $"Question {index + 1}", new Vector2(1280, 320), Vector2.zero);
-            card.gameObject.AddComponent<Image>().color = RuntimeUiFactory.Hex("F8FBFE");
-            card.gameObject.AddComponent<LayoutElement>().preferredHeight = 320;
+            var card = RuntimeUiFactory.Rect(content, $"Question {index + 1}", new Vector2(1280, 326), Vector2.zero);
+            var cardBg = card.gameObject.AddComponent<Image>();
+            cardBg.color = RuntimeUiFactory.Hex("F8FBFE");
+            var layoutElement = card.gameObject.AddComponent<LayoutElement>();
+            layoutElement.minHeight = 326;
+            layoutElement.preferredHeight = 326;
             var row = new QuestionEditorRow();
-            RuntimeUiFactory.Label(card, "Question Number", $"Câu {index + 1}", new Vector2(220, 42), new Vector2(-500, 132), 20, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
-            row.RemoveButton = RuntimeUiFactory.Button(card, "Remove", "Xóa", new Vector2(110, 38), new Vector2(535, 132), RuntimeUiFactory.Red, () => onRemove?.Invoke(), fontSize: 18);
+            var numberLabel = RuntimeUiFactory.Label(card, "Question Number", $"Câu {index + 1}", new Vector2(220, 42), new Vector2(-500, 134), 21, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
+            numberLabel.raycastTarget = false;
+            row.RemoveButton = RuntimeUiFactory.Button(card, "Remove", "Xóa câu", new Vector2(140, 42), new Vector2(520, 134), RuntimeUiFactory.Red, () => onRemove?.Invoke(), fontSize: 18);
+            var rmLabel = row.RemoveButton.GetComponentInChildren<TMP_Text>(true);
+            if (rmLabel != null) rmLabel.raycastTarget = false;
             row.Prompt = RuntimeUiFactory.Input(card, "Prompt", "Nội dung câu hỏi", new Vector2(1160, 54), new Vector2(0, 82));
             row.Prompt.text = question != null ? question.prompt : string.Empty;
             for (var optionIndex = 0; optionIndex < 4; optionIndex++)
@@ -450,9 +934,30 @@ namespace ClassroomQuiz.UI
                 option.text = question != null && question.options != null && optionIndex < question.options.Count ? question.options[optionIndex] : string.Empty;
                 row.Options.Add(option);
             }
-            RuntimeUiFactory.Label(card, "Correct Label", "Đáp án đúng", new Vector2(180, 42), new Vector2(-425, -98), 18, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
-            row.CorrectAnswer = RuntimeUiFactory.Dropdown(card, "Correct Answer", new[] { "A", "B", "C", "D" }, new Vector2(170, 46), new Vector2(-280, -98), question != null ? question.correctIndex : 0);
-            row.Explanation = RuntimeUiFactory.Input(card, "Explanation", "Giải thích", new Vector2(700, 50), new Vector2(260, -98));
+            var correctLabel = RuntimeUiFactory.Label(card, "Correct Label", "Đáp án đúng:", new Vector2(160, 42), new Vector2(-500, -102), 18, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true);
+            correctLabel.raycastTarget = false;
+
+            var initialCorrect = question != null ? Mathf.Clamp(question.correctIndex, 0, 3) : 0;
+            row.CorrectAnswer = RuntimeUiFactory.Dropdown(card, "Correct Answer", new[] { "A", "B", "C", "D" }, new Vector2(1, 1), new Vector2(-9999, -9999), initialCorrect);
+            row.CorrectAnswer.gameObject.SetActive(false);
+
+            // Direct 1-click A/B/C/D buttons (no clipped dropdown popup inside ScrollRect)
+            row.CorrectAnswerButtons = new Button[4];
+            var letters = new[] { "A", "B", "C", "D" };
+            for (var i = 0; i < 4; i++)
+            {
+                var answerIdx = i;
+                var btn = RuntimeUiFactory.Button(card, $"Correct {letters[i]}", letters[i], new Vector2(56, 44), new Vector2(-390 + i * 64, -102), RuntimeUiFactory.Blue, () => row.SetCorrectAnswerIndex(answerIdx), fontSize: 18);
+                var btnLabel = btn.GetComponentInChildren<TMP_Text>(true);
+                if (btnLabel != null) btnLabel.raycastTarget = false;
+                var outline = btn.gameObject.AddComponent<Outline>();
+                outline.effectColor = RuntimeUiFactory.Gold;
+                outline.effectDistance = new Vector2(3, -3);
+                row.CorrectAnswerButtons[i] = btn;
+            }
+            row.SetCorrectAnswerIndex(initialCorrect);
+
+            row.Explanation = RuntimeUiFactory.Input(card, "Explanation", "Giải thích (tùy chọn)", new Vector2(680, 50), new Vector2(240, -102));
             row.Explanation.text = question != null ? question.explanation : string.Empty;
             return row;
         }

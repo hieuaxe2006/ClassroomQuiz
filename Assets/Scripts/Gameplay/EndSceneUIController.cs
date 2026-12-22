@@ -32,6 +32,7 @@ namespace ClassroomQuiz.Gameplay
             public TMP_Text Name;
             public TMP_Text Score;
             public Image Medal;
+            public Image Avatar;
         }
 
         [Serializable]
@@ -74,8 +75,15 @@ namespace ClassroomQuiz.Gameplay
             var isTeacher = ClassroomQuizSessionState.IsTeacher;
             _ui.Title.text = isTeacher ? "Kết quả buổi học" : "Kết quả của bạn";
             var standings = ClassroomQuizSessionState.LastFinalStandings ?? Array.Empty<ClassroomQuizStandingSnapshot>();
+            var modeText = ClassroomQuizSessionState.Mode switch
+            {
+                "Exam" => "Kiểm tra",
+                "TeamBattle" => "Đấu tổ đội",
+                "BossRaid" => "Đoàn kết",
+                _ => "Học"
+            };
             _ui.Results.text = isTeacher
-                ? $"{ClassroomQuizSessionState.LessonTitle}  ·  {(ClassroomQuizSessionState.Mode == "Exam" ? "Thi" : "Học")}  ·  {ClassroomQuizSessionState.QuestionCount} câu  ·  {standings.Length} học sinh"
+                ? $"{ClassroomQuizSessionState.LessonTitle}  ·  {modeText}  ·  {ClassroomQuizSessionState.QuestionCount} câu  ·  {standings.Length} học sinh"
                 : BuildPersonalSummary(ClassroomQuizSessionState.LastPersonalResult);
             _ui.EndSession.gameObject.SetActive(isTeacher);
             _ui.Restart.gameObject.SetActive(isTeacher);
@@ -179,11 +187,13 @@ namespace ClassroomQuiz.Gameplay
                 }
                 refs.Podium[rankIndex] = new PodiumSlotUiRefs
                 {
-                    Rank = RuntimeUiFactory.Label(card.transform, "Rank Medal", medalNames[rankIndex], new Vector2(290, 34), new Vector2(0, 48), 19, medalColors[rankIndex], TextAlignmentOptions.Center, true),
-                    Name = RuntimeUiFactory.Label(card.transform, "Student Name", "Chưa có học sinh", new Vector2(300, 48), new Vector2(0, 5), 21, RuntimeUiFactory.Navy, TextAlignmentOptions.Center, true),
-                    Score = RuntimeUiFactory.Label(card.transform, "Student Score", "—", new Vector2(280, 36), new Vector2(0, -43), 19, RuntimeUiFactory.Navy, TextAlignmentOptions.Center),
-                    Medal = CreateMedalImage(card.transform, rankIndex)
+                    Rank = RuntimeUiFactory.Label(card.transform, "Rank Medal", medalNames[rankIndex], new Vector2(210, 34), new Vector2(20, 48), 19, medalColors[rankIndex], TextAlignmentOptions.Center, true),
+                    Name = RuntimeUiFactory.Label(card.transform, "Student Name", "Chưa có học sinh", new Vector2(210, 48), new Vector2(36, 4), 20, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft, true),
+                    Score = RuntimeUiFactory.Label(card.transform, "Student Score", "—", new Vector2(210, 36), new Vector2(36, -40), 19, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft),
+                    Medal = CreateMedalImage(card.transform, rankIndex),
+                    Avatar = ClassroomQuizAvatarCatalog.EnsureChildImage(card.transform, "Podium Avatar", new Vector2(68, 68), new Vector2(-114, -14))
                 };
+                if (refs.Podium[rankIndex].Avatar != null) refs.Podium[rankIndex].Avatar.gameObject.SetActive(false);
             }
 
             RuntimeUiFactory.Label(parent, "Final Leaderboard Heading", "BẢNG XẾP HẠNG CẢ LỚP", new Vector2(1120, 24), new Vector2(0, 20), 18, RuntimeUiFactory.Navy, TextAlignmentOptions.Center, true);
@@ -234,6 +244,13 @@ namespace ClassroomQuiz.Gameplay
                 var hasStudent = standings != null && rankIndex < standings.Length && standings[rankIndex] != null;
                 slot.Name.text = hasStudent ? standings[rankIndex].displayName : "Chưa có học sinh";
                 slot.Score.text = hasStudent ? $"{standings[rankIndex].score} điểm" : "—";
+                if (slot.Avatar != null)
+                {
+                    var sprite = hasStudent ? ClassroomQuizAvatarCatalog.GetStudentSprite(standings[rankIndex].avatarKey) : null;
+                    slot.Avatar.sprite = sprite;
+                    slot.Avatar.color = Color.white;
+                    slot.Avatar.gameObject.SetActive(sprite != null);
+                }
             }
 
             foreach (Transform child in _ui.LeaderboardContent)

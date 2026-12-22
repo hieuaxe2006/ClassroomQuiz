@@ -94,6 +94,9 @@ internal sealed class PlayerSession
 {
     public required string PlayerId { get; init; }
     public required string DisplayName { get; set; }
+    public required string IpAddress { get; init; }
+    public required DateTimeOffset ConnectedAt { get; init; }
+    public DateTimeOffset? JoinedRoomAt { get; set; }
     public required TcpClient Client { get; init; }
     public required NetworkStream Stream { get; init; }
     public required SemaphoreSlim WriteLock { get; init; }
@@ -109,6 +112,23 @@ internal sealed class PlayerSession
     public int TeamIndex { get; set; } = -1;
     public int CurrentAssignedQuestionIndex { get; set; } = -1;
     public bool HelloReceived { get; set; }
+    public string? ActiveActivityId { get; set; }
+    public string? DisconnectReason { get; set; }
+}
+
+internal sealed class PlayerActivityRecord
+{
+    public required string ActivityId { get; init; }
+    public required string PlayerId { get; init; }
+    public string DisplayName { get; set; } = "Guest";
+    public string IpAddress { get; init; } = string.Empty;
+    public string Role { get; set; } = "Student";
+    public string RoomCode { get; set; } = string.Empty;
+    public string RoomIp { get; set; } = string.Empty;
+    public DateTimeOffset JoinedAt { get; set; }
+    public DateTimeOffset? LeftAt { get; set; }
+    public string Status { get; set; } = "Đang kết nối";
+    public bool IsActive { get; set; } = true;
 }
 
 internal sealed class AnswerRecord
@@ -124,6 +144,8 @@ internal sealed class RoomSession
     public required string RoomCode { get; init; }
     public required string RoomName { get; init; }
     public required string HostPlayerId { get; set; }
+    public string HostIp { get; set; } = string.Empty;
+    public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.Now;
     public long HostAccountId { get; init; }
     public required string Mode { get; init; }
     public required int LessonId { get; init; }
@@ -160,9 +182,14 @@ internal sealed class TcpGameServer
     private const int MaximumMessageBytes = 1_048_576;
     private const string RoomAlphabet = "ABCDEFGHJKLMNPRSTUVWXYZ23456789";
     private readonly TcpListener _listener;
+    private readonly IPAddress _bindIp;
+    private readonly int _port;
     private readonly int _studentCapacity;
+    private readonly DateTimeOffset _startedAtUtc = DateTimeOffset.UtcNow;
     private readonly ConcurrentDictionary<string, RoomSession> _rooms = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, PlayerSession> _sessions = new(StringComparer.Ordinal);
+    private readonly object _activityLock = new();
+    private readonly List<PlayerActivityRecord> _activityHistory = new();
     private readonly JsonSerializerOptions _jsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -173,14 +200,17 @@ internal sealed class TcpGameServer
 
     public TcpGameServer(IPAddress ipAddress, int port, int studentCapacity)
     {
+        _bindIp = ipAddress;
+        _port = port;
         _listener = new TcpListener(ipAddress, port);
         _studentCapacity = Math.Clamp(studentCapacity, 1, 16);
     }
 
-    public async Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken, Action? onStarted = null)
     {
         _listener.Start();
         Console.WriteLine($"TCP server listening on {_listener.LocalEndpoint}; capacity {_studentCapacity} students per room.");
+        onStarted?.Invoke();
         try
         {
             while (!cancellationToken.IsCancellationRequested)
@@ -210,15 +240,21 @@ internal sealed class TcpGameServer
 
     private async Task HandleClientAsync(TcpClient client)
     {
+        var remoteIp = ExtractRemoteIp(client);
+        var connectedAt = DateTimeOffset.Now;
         var session = new PlayerSession
         {
             PlayerId = Guid.NewGuid().ToString("N"),
             DisplayName = "Guest",
+            IpAddress = remoteIp,
+            ConnectedAt = connectedAt,
             Client = client,
             Stream = client.GetStream(),
             WriteLock = new SemaphoreSlim(1, 1)
         };
         _sessions[session.PlayerId] = session;
+        TrackSessionConnected(session);
+        Console.WriteLine($"Client connected from {remoteIp} (id={session.PlayerId[..8]}).");
 
         try
         {
@@ -310,6 +346,7 @@ internal sealed class TcpGameServer
             session.AccountId = account.AccountId;
             session.DisplayName = NormalizeName(account.DisplayName);
             session.AvatarKey = NormalizeAvatar(account.AvatarKey);
+            UpdateActivityIdentity(session);
             await SendAsync(session, new NetworkMessage
             {
                 Type = MessageTypes.Welcome,
@@ -410,9 +447,9 @@ internal sealed class TcpGameServer
         {
             payload = null;
         }
-        if (payload?.Questions == null || payload.Questions.Count is < 2 or > 5 || string.IsNullOrWhiteSpace(payload.LessonTitle))
+        if (payload?.Questions == null || payload.Questions.Count is < 2 or > 20 || string.IsNullOrWhiteSpace(payload.LessonTitle))
         {
-            await SendCreateResultAsync(session, message, false, "Bài học cần có tên và từ 2 đến 5 câu hợp lệ.").ConfigureAwait(false);
+            await SendCreateResultAsync(session, message, false, "Bài học cần có tên và từ 2 đến 20 câu hợp lệ.").ConfigureAwait(false);
             return;
         }
 
@@ -438,6 +475,8 @@ internal sealed class TcpGameServer
                 RoomCode = roomCode,
                 RoomName = NormalizeRoomName(message.RoomName, payload.LessonTitle),
                 HostPlayerId = session.PlayerId,
+                HostIp = session.IpAddress,
+                CreatedAt = DateTimeOffset.Now,
                 HostAccountId = session.AccountId,
                 Mode = mode,
                 LessonId = lessonId,
@@ -474,6 +513,8 @@ internal sealed class TcpGameServer
         }
 
         Console.WriteLine($"Room {room.RoomCode} created by {session.DisplayName} ({room.Mode}, lesson {room.LessonId}).");
+        session.JoinedRoomAt = DateTimeOffset.Now;
+        TrackJoinedRoom(session, room);
         await BroadcastRoomStateAsync(room).ConfigureAwait(false);
         await SendCreateResultAsync(session, message, true, $"Phòng {room.RoomCode} đã được tạo.", room.RoomCode).ConfigureAwait(false);
     }
@@ -534,6 +575,8 @@ internal sealed class TcpGameServer
         }
 
         Console.WriteLine($"{session.DisplayName} joined room {room.RoomCode}.");
+        session.JoinedRoomAt = DateTimeOffset.Now;
+        TrackJoinedRoom(session, room);
         await BroadcastRoomStateAsync(room).ConfigureAwait(false);
         await SendJoinResultAsync(session, message, true, $"Đã tham gia phòng {room.RoomCode}.", room.RoomCode).ConfigureAwait(false);
     }
@@ -547,6 +590,7 @@ internal sealed class TcpGameServer
         }
 
         var roomEmpty = false;
+        var leftAt = DateTimeOffset.Now;
         await room.Gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -554,6 +598,7 @@ internal sealed class TcpGameServer
             room.Answers.Remove(session.PlayerId);
             session.Room = null;
             session.Role = "Student";
+            session.JoinedRoomAt = null;
 
             if (room.Players.Count == 0)
             {
@@ -563,6 +608,7 @@ internal sealed class TcpGameServer
             {
                 var nextHost = room.Players.Values.First();
                 room.HostPlayerId = nextHost.PlayerId;
+                room.HostIp = nextHost.IpAddress;
                 nextHost.Role = "Teacher";
             }
         }
@@ -570,6 +616,8 @@ internal sealed class TcpGameServer
         {
             room.Gate.Release();
         }
+
+        MarkActivityLeft(session, leftAt, session.DisconnectReason ?? "Đã rời phòng", keepActiveIfConnected: session.DisconnectReason == null);
 
         if (roomEmpty)
         {
@@ -617,7 +665,7 @@ internal sealed class TcpGameServer
             {
                 failure = "Cần ít nhất 2 học sinh cùng giáo viên trong phòng mới có thể bắt đầu.";
             }
-            else if (room.Questions.Count is < 2 or > 5)
+            else if (room.Questions.Count is < 2 or > 20)
             {
                 failure = "Phòng không có đủ câu hỏi hợp lệ.";
             }
@@ -655,6 +703,7 @@ internal sealed class TcpGameServer
             return;
         }
 
+        await BroadcastRoomStateAsync(room).ConfigureAwait(false);
         await BroadcastCountdownAndStartAsync(room).ConfigureAwait(false);
     }
 
@@ -1044,8 +1093,26 @@ internal sealed class TcpGameServer
     {
         room.TeamQuestions.Clear();
         var shuffled = room.Questions.OrderBy(_ => Random.Shared.Next()).ToArray();
-        for (var teamIndex = 0; teamIndex < room.TeamCount; teamIndex++) room.TeamQuestions[teamIndex] = new List<QuestionDefinition>();
-        for (var index = 0; index < shuffled.Length; index++) room.TeamQuestions[index % room.TeamCount].Add(shuffled[index]);
+        for (var teamIndex = 0; teamIndex < room.TeamCount; teamIndex++)
+        {
+            room.TeamQuestions[teamIndex] = new List<QuestionDefinition>();
+        }
+        if (shuffled.Length == 0 || room.TeamCount <= 0) return;
+
+        // Ensure every team gets at least one question even when questionCount < teamCount
+        if (shuffled.Length < room.TeamCount)
+        {
+            for (var teamIndex = 0; teamIndex < room.TeamCount; teamIndex++)
+            {
+                room.TeamQuestions[teamIndex].Add(shuffled[teamIndex % shuffled.Length]);
+            }
+            return;
+        }
+
+        for (var index = 0; index < shuffled.Length; index++)
+        {
+            room.TeamQuestions[index % room.TeamCount].Add(shuffled[index]);
+        }
     }
 
     private static void DistributeQuestionsToPlayers(RoomSession room)
@@ -1484,13 +1551,16 @@ internal sealed class TcpGameServer
         };
         foreach (var player in players)
         {
-            await SendAsync(player, returnMessage).ConfigureAwait(false);
+            await TrySendAsync(player, returnMessage).ConfigureAwait(false);
         }
 
+        var leftAt = DateTimeOffset.Now;
         foreach (var player in players)
         {
             player.Room = null;
             player.Role = "Student";
+            player.JoinedRoomAt = null;
+            MarkActivityLeft(player, leftAt, "Kết thúc buổi học", keepActiveIfConnected: true);
         }
         RemoveRoom(room);
         Console.WriteLine($"Teacher {session.DisplayName} ended room {room.RoomCode}.");
@@ -1499,10 +1569,14 @@ internal sealed class TcpGameServer
     private async Task DisconnectAsync(PlayerSession session)
     {
         _sessions.TryRemove(session.PlayerId, out _);
+        var leftAt = DateTimeOffset.Now;
+        var reason = session.DisconnectReason ?? "Đã ngắt kết nối";
         if (session.Room != null)
         {
+            session.DisconnectReason ??= reason;
             await LeaveRoomAsync(session, new NetworkMessage()).ConfigureAwait(false);
         }
+        MarkActivityLeft(session, leftAt, reason, keepActiveIfConnected: false);
 
         try
         {
@@ -1562,7 +1636,7 @@ internal sealed class TcpGameServer
 
         foreach (var player in players)
         {
-            await SendAsync(player, new NetworkMessage
+            await TrySendAsync(player, new NetworkMessage
             {
                 Type = MessageTypes.RoomStateUpdate,
                 RoomCode = roomCode,
@@ -1667,7 +1741,19 @@ internal sealed class TcpGameServer
 
         foreach (var player in players)
         {
-            await SendAsync(player, message).ConfigureAwait(false);
+            await TrySendAsync(player, message).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task TrySendAsync(PlayerSession session, NetworkMessage message)
+    {
+        try
+        {
+            await SendAsync(session, message).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException)
+        {
+            Console.WriteLine($"Skipped send to disconnected client {session.DisplayName}: {exception.Message}");
         }
     }
 
@@ -1848,19 +1934,25 @@ internal sealed class TcpGameServer
 
     private static string? NormalizeMode(string? mode)
     {
-        if (string.Equals(mode, "Study", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Học", StringComparison.OrdinalIgnoreCase))
+        var normalized = (mode ?? string.Empty).Trim();
+        if (string.Equals(normalized, "Study", StringComparison.OrdinalIgnoreCase) || string.Equals(normalized, "Học", StringComparison.OrdinalIgnoreCase))
         {
             return "Study";
         }
-        if (string.Equals(mode, "Exam", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Thi", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(normalized, "Exam", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "Thi", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "Kiểm tra", StringComparison.OrdinalIgnoreCase))
         {
             return "Exam";
         }
-        if (string.Equals(mode, "TeamBattle", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Đấu tổ đội", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(normalized, "TeamBattle", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "Đấu tổ đội", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "Đấu đội", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(normalized, "Đấu tổ", StringComparison.OrdinalIgnoreCase))
         {
             return "TeamBattle";
         }
-        if (string.Equals(mode, "BossRaid", StringComparison.OrdinalIgnoreCase) || string.Equals(mode, "Đoàn kết", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(normalized, "BossRaid", StringComparison.OrdinalIgnoreCase) || string.Equals(normalized, "Đoàn kết", StringComparison.OrdinalIgnoreCase))
         {
             return "BossRaid";
         }
@@ -1894,17 +1986,389 @@ internal sealed class TcpGameServer
         _rooms.TryRemove(room.RoomCode, out _);
         room.GameCancellation.Cancel();
     }
+
+    public async Task<(bool Ok, string Message)> DisconnectRoomFromDashboardAsync(string roomCode)
+    {
+        var normalizedCode = (roomCode ?? string.Empty).Trim().ToUpperInvariant();
+        if (string.IsNullOrEmpty(normalizedCode) || !_rooms.TryGetValue(normalizedCode, out var room))
+        {
+            return (false, $"Không tìm thấy phòng {normalizedCode}.");
+        }
+
+        PlayerSession[] players;
+        await room.Gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            players = room.Players.Values.ToArray();
+            room.Ended = true;
+            room.Started = false;
+            room.QuestionActive = false;
+            room.GameCancellation.Cancel();
+        }
+        finally
+        {
+            room.Gate.Release();
+        }
+
+        var returnMessage = new NetworkMessage
+        {
+            Type = MessageTypes.ReturnToMenu,
+            RoomCode = room.RoomCode,
+            Message = "Phòng đã bị ngắt kết nối từ máy chủ."
+        };
+        foreach (var player in players)
+        {
+            await TrySendAsync(player, returnMessage).ConfigureAwait(false);
+        }
+
+        var leftAt = DateTimeOffset.Now;
+        foreach (var player in players)
+        {
+            player.Room = null;
+            player.Role = "Student";
+            player.JoinedRoomAt = null;
+            MarkActivityLeft(player, leftAt, "Ngắt kết nối phòng", keepActiveIfConnected: true);
+        }
+
+        RemoveRoom(room);
+        Console.WriteLine($"Room {room.RoomCode} disconnected from local web dashboard.");
+        return (true, $"Đã ngắt kết nối phòng {room.RoomCode}.");
+    }
+
+    public async Task<(bool Ok, string Message)> KickPlayerFromDashboardAsync(string playerId)
+    {
+        var normalizedId = (playerId ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(normalizedId) || !_sessions.TryGetValue(normalizedId, out var session))
+        {
+            return (false, "Không tìm thấy người chơi đang kết nối.");
+        }
+
+        session.DisconnectReason = "Bị kick bởi server";
+        await TrySendAsync(session, new NetworkMessage
+        {
+            Type = MessageTypes.ReturnToMenu,
+            RoomCode = session.Room?.RoomCode,
+            Message = "Bạn đã bị kick khỏi server."
+        }).ConfigureAwait(false);
+
+        await Task.Delay(60).ConfigureAwait(false);
+
+        try
+        {
+            session.Client.Close();
+        }
+        catch
+        {
+        }
+
+        Console.WriteLine($"Player {session.DisplayName} ({session.IpAddress}) was kicked from local web dashboard.");
+        return (true, $"Đã kick người chơi {session.DisplayName}.");
+    }
+
+    private string ResolveRoomEndpointIp()
+    {
+        if (!IPAddress.Any.Equals(_bindIp) && !IPAddress.IPv6Any.Equals(_bindIp))
+        {
+            return $"{_bindIp}:{_port}";
+        }
+
+        var lanIps = ServerWebDashboard.GetLanIpv4Addresses();
+        return lanIps.Count > 0 ? $"{lanIps[0]}:{_port}" : $"127.0.0.1:{_port}";
+    }
+
+    private static string ExtractRemoteIp(TcpClient client)
+    {
+        try
+        {
+            if (client.Client.RemoteEndPoint is IPEndPoint endPoint)
+            {
+                var address = endPoint.Address.IsIPv4MappedToIPv6
+                    ? endPoint.Address.MapToIPv4()
+                    : endPoint.Address;
+                return address.ToString();
+            }
+        }
+        catch
+        {
+        }
+
+        return "Unknown";
+    }
+
+    private void TrackSessionConnected(PlayerSession session)
+    {
+        lock (_activityLock)
+        {
+            var record = new PlayerActivityRecord
+            {
+                ActivityId = Guid.NewGuid().ToString("N"),
+                PlayerId = session.PlayerId,
+                DisplayName = session.DisplayName,
+                IpAddress = session.IpAddress,
+                Role = session.Role,
+                JoinedAt = session.ConnectedAt,
+                Status = "Đang online",
+                IsActive = true
+            };
+            session.ActiveActivityId = record.ActivityId;
+            AddActivityRecordLocked(record);
+        }
+    }
+
+    private void UpdateActivityIdentity(PlayerSession session)
+    {
+        lock (_activityLock)
+        {
+            var record = _activityHistory.FirstOrDefault(entry => entry.ActivityId == session.ActiveActivityId);
+            if (record != null)
+            {
+                record.DisplayName = session.DisplayName;
+                record.Role = session.Role;
+            }
+        }
+    }
+
+    private void TrackJoinedRoom(PlayerSession session, RoomSession room)
+    {
+        var roomIp = ResolveRoomEndpointIp();
+        lock (_activityLock)
+        {
+            var current = _activityHistory.FirstOrDefault(entry => entry.ActivityId == session.ActiveActivityId);
+            if (current != null && string.IsNullOrEmpty(current.RoomCode) && current.IsActive)
+            {
+                current.DisplayName = session.DisplayName;
+                current.Role = session.Role;
+                current.RoomCode = room.RoomCode;
+                current.RoomIp = roomIp;
+                current.JoinedAt = session.JoinedRoomAt ?? DateTimeOffset.Now;
+                current.LeftAt = null;
+                current.Status = "Trong phòng";
+                return;
+            }
+
+            if (current != null && current.IsActive && current.LeftAt == null)
+            {
+                current.LeftAt = DateTimeOffset.Now;
+                current.IsActive = false;
+                current.Status = "Đổi phòng";
+            }
+
+            var record = new PlayerActivityRecord
+            {
+                ActivityId = Guid.NewGuid().ToString("N"),
+                PlayerId = session.PlayerId,
+                DisplayName = session.DisplayName,
+                IpAddress = session.IpAddress,
+                Role = session.Role,
+                RoomCode = room.RoomCode,
+                RoomIp = roomIp,
+                JoinedAt = session.JoinedRoomAt ?? DateTimeOffset.Now,
+                Status = "Trong phòng",
+                IsActive = true
+            };
+            session.ActiveActivityId = record.ActivityId;
+            AddActivityRecordLocked(record);
+        }
+    }
+
+    private void MarkActivityLeft(PlayerSession session, DateTimeOffset leftAt, string status, bool keepActiveIfConnected)
+    {
+        lock (_activityLock)
+        {
+            var current = _activityHistory.FirstOrDefault(entry => entry.ActivityId == session.ActiveActivityId);
+            if (current != null)
+            {
+                if (current.LeftAt == null)
+                {
+                    current.LeftAt = leftAt;
+                }
+                current.Status = status;
+                current.IsActive = false;
+            }
+
+            if (keepActiveIfConnected)
+            {
+                var next = new PlayerActivityRecord
+                {
+                    ActivityId = Guid.NewGuid().ToString("N"),
+                    PlayerId = session.PlayerId,
+                    DisplayName = session.DisplayName,
+                    IpAddress = session.IpAddress,
+                    Role = "Student",
+                    JoinedAt = leftAt,
+                    Status = "Đang online",
+                    IsActive = true
+                };
+                session.ActiveActivityId = next.ActivityId;
+                AddActivityRecordLocked(next);
+            }
+            else
+            {
+                session.ActiveActivityId = null;
+            }
+        }
+    }
+
+    private void AddActivityRecordLocked(PlayerActivityRecord record)
+    {
+        _activityHistory.Insert(0, record);
+        if (_activityHistory.Count > 200)
+        {
+            _activityHistory.RemoveRange(200, _activityHistory.Count - 200);
+        }
+    }
+
+    public async Task<DashboardSnapshot> GetDashboardSnapshotAsync(int webPort, string webUrl, ServerLogEntry[] logs)
+    {
+        var roomEndpointIp = ResolveRoomEndpointIp();
+        var rooms = new List<DashboardRoomInfo>();
+        foreach (var room in _rooms.Values)
+        {
+            var acquired = await room.Gate.WaitAsync(200).ConfigureAwait(false);
+            if (!acquired)
+            {
+                continue;
+            }
+
+            try
+            {
+                var orderedPlayers = room.Players.Values
+                    .OrderBy(player => player.Role == "Teacher" ? 0 : 1)
+                    .ThenByDescending(player => player.Score)
+                    .ThenBy(player => player.DisplayName, StringComparer.OrdinalIgnoreCase)
+                    .Select(player => new DashboardRoomPlayerInfo
+                    {
+                        PlayerId = player.PlayerId,
+                        DisplayName = player.DisplayName,
+                        IpAddress = player.IpAddress,
+                        AvatarKey = player.AvatarKey,
+                        Role = player.Role,
+                        TeamIndex = player.TeamIndex,
+                        Score = player.Score,
+                        CorrectCount = player.CorrectCount,
+                        JoinedAt = (player.JoinedRoomAt ?? player.ConnectedAt).ToLocalTime().ToString("HH:mm:ss dd/MM")
+                    })
+                    .ToList();
+
+                var status = room.Ended
+                    ? "Đã kết thúc"
+                    : room.Started
+                        ? "Đang chơi"
+                        : "Đang chờ";
+
+                rooms.Add(new DashboardRoomInfo
+                {
+                    RoomCode = room.RoomCode,
+                    RoomName = room.RoomName,
+                    LessonTitle = room.LessonTitle,
+                    RoomIp = roomEndpointIp,
+                    HostIp = room.HostIp,
+                    CreatedAt = room.CreatedAt.ToLocalTime().ToString("HH:mm:ss dd/MM"),
+                    Mode = room.Mode,
+                    Status = status,
+                    CurrentQuestionNumber = room.CurrentQuestionIndex >= 0 ? room.CurrentQuestionIndex + 1 : 0,
+                    QuestionCount = room.Questions.Count,
+                    DurationSeconds = room.DurationSeconds,
+                    StudentCount = orderedPlayers.Count(player => player.Role != "Teacher"),
+                    StudentCapacity = room.StudentCapacity,
+                    BossHpPercent = room.BossCurrentHpPercent,
+                    BossDefeated = room.BossDefeated,
+                    Players = orderedPlayers
+                });
+            }
+            finally
+            {
+                room.Gate.Release();
+            }
+        }
+
+        var clients = _sessions.Values
+            .OrderByDescending(session => session.HelloReceived)
+            .ThenBy(session => session.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Select(session => new DashboardClientInfo
+            {
+                PlayerId = session.PlayerId,
+                DisplayName = session.DisplayName,
+                IpAddress = session.IpAddress,
+                AccountId = session.AccountId,
+                Role = session.Role,
+                RoomCode = session.Room?.RoomCode ?? string.Empty,
+                RoomIp = session.Room != null ? roomEndpointIp : string.Empty,
+                JoinedAt = (session.JoinedRoomAt ?? session.ConnectedAt).ToLocalTime().ToString("HH:mm:ss dd/MM"),
+                ConnectedAt = session.ConnectedAt.ToLocalTime().ToString("HH:mm:ss dd/MM"),
+                Score = session.Score,
+                Authenticated = session.HelloReceived
+            })
+            .ToList();
+
+        List<DashboardActivityInfo> activities;
+        lock (_activityLock)
+        {
+            activities = _activityHistory
+                .Select(entry => new DashboardActivityInfo
+                {
+                    ActivityId = entry.ActivityId,
+                    PlayerId = entry.PlayerId,
+                    DisplayName = entry.DisplayName,
+                    IpAddress = entry.IpAddress,
+                    Role = entry.Role,
+                    RoomCode = entry.RoomCode,
+                    RoomIp = entry.RoomIp,
+                    JoinedAt = entry.JoinedAt.ToLocalTime().ToString("HH:mm:ss dd/MM"),
+                    LeftAt = entry.LeftAt.HasValue ? entry.LeftAt.Value.ToLocalTime().ToString("HH:mm:ss dd/MM") : string.Empty,
+                    Status = entry.Status,
+                    CanKick = entry.IsActive && _sessions.ContainsKey(entry.PlayerId)
+                })
+                .ToList();
+        }
+
+        return new DashboardSnapshot
+        {
+            Server = new DashboardServerInfo
+            {
+                Status = "running",
+                StartedAtUtc = _startedAtUtc,
+                UptimeSeconds = (long)Math.Max(0, (DateTimeOffset.UtcNow - _startedAtUtc).TotalSeconds),
+                BindIp = _bindIp.ToString(),
+                TcpPort = _port,
+                WebPort = webPort,
+                WebUrl = webUrl,
+                LanIps = ServerWebDashboard.GetLanIpv4Addresses(),
+                StudentCapacity = _studentCapacity,
+                XamppApiUrl = DatabaseApi.ConfiguredApiUrl
+            },
+            Stats = new DashboardStats
+            {
+                ConnectedClients = clients.Count,
+                AuthenticatedClients = clients.Count(client => client.Authenticated),
+                ActiveRooms = rooms.Count,
+                PlayingRooms = rooms.Count(room => room.Status == "Đang chơi")
+            },
+            Rooms = rooms,
+            Clients = clients,
+            Activities = activities,
+            Logs = logs
+        };
+    }
 }
 
 internal static class Program
 {
     private const int DefaultPort = 7777;
+    private const int DefaultWebPort = 7780;
 
     public static async Task Main(string[] args)
     {
+        var logBuffer = new ServerLogBuffer(150);
+        Console.SetOut(new TeeTextWriter(Console.Out, logBuffer));
+
         var address = Environment.GetEnvironmentVariable("CLASSROOM_QUIZ_BIND_IP") ?? "0.0.0.0";
         var port = ReadIntEnvironment("CLASSROOM_QUIZ_PORT", DefaultPort, 1, 65535);
+        var webPort = ReadIntEnvironment("CLASSROOM_QUIZ_WEB_PORT", DefaultWebPort, 1, 65535);
+        var explicitWebPort = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("CLASSROOM_QUIZ_WEB_PORT"));
         var studentCapacity = ReadIntEnvironment("CLASSROOM_QUIZ_MAX_STUDENTS", 16, 1, 16);
+        var openBrowser = !string.Equals(Environment.GetEnvironmentVariable("CLASSROOM_QUIZ_NO_BROWSER"), "1", StringComparison.Ordinal);
+
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--ip" && i + 1 < args.Length)
@@ -1915,6 +2379,15 @@ internal static class Program
             {
                 port = Math.Clamp(parsedPort, 1, 65535);
             }
+            else if (args[i] == "--web-port" && i + 1 < args.Length && int.TryParse(args[++i], out var parsedWebPort))
+            {
+                webPort = Math.Clamp(parsedWebPort, 1, 65535);
+                explicitWebPort = true;
+            }
+            else if (args[i] == "--no-browser")
+            {
+                openBrowser = false;
+            }
         }
 
         if (!IPAddress.TryParse(address, out var ipAddress))
@@ -1924,9 +2397,6 @@ internal static class Program
             return;
         }
 
-        var server = new TcpGameServer(ipAddress, port, studentCapacity);
-        Console.WriteLine("ClassroomQuiz dedicated TCP server starting.");
-        Console.WriteLine("Press Ctrl+C to stop the server.");
         using var cancellation = new CancellationTokenSource();
         Console.CancelKeyPress += (_, eventArgs) =>
         {
@@ -1934,7 +2404,43 @@ internal static class Program
             cancellation.Cancel();
         };
 
-        await server.StartAsync(cancellation.Token).ConfigureAwait(false);
+        var server = new TcpGameServer(ipAddress, port, studentCapacity);
+        var dashboard = new ServerWebDashboard(server, logBuffer, cancellation);
+        var webStarted = dashboard.Start(webPort, allowPortFallback: !explicitWebPort);
+
+        Console.WriteLine("ClassroomQuiz dedicated TCP server starting.");
+        if (webStarted)
+        {
+            Console.WriteLine($"Local web dashboard: {dashboard.WebUrl}");
+        }
+        else
+        {
+            Console.WriteLine($"Warning: could not bind local web dashboard on port {webPort}.");
+        }
+        Console.WriteLine("Press Ctrl+C to stop the server.");
+
+        var webTask = webStarted
+            ? dashboard.RunAsync(cancellation.Token)
+            : Task.CompletedTask;
+
+        try
+        {
+            await server.StartAsync(cancellation.Token, () =>
+            {
+                if (webStarted && openBrowser)
+                {
+                    ServerWebDashboard.OpenBrowser(dashboard.WebUrl);
+                }
+            }).ConfigureAwait(false);
+        }
+        catch (SocketException exception)
+        {
+            Console.Error.WriteLine($"Could not start TCP server on {ipAddress}:{port}: {exception.Message}");
+            cancellation.Cancel();
+            Environment.ExitCode = 1;
+        }
+
+        await webTask.ConfigureAwait(false);
     }
 
     private static int ReadIntEnvironment(string name, int fallback, int minimum, int maximum)

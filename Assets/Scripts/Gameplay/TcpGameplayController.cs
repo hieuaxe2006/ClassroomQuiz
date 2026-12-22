@@ -583,11 +583,26 @@ namespace ClassroomQuiz.Gameplay
         {
             players ??= Array.Empty<ClassroomQuizPlayerSnapshot>();
             var teacher = Array.Find(players, player => player != null && player.role == "Teacher");
-            _ui.TeacherAvatar.text = string.IsNullOrWhiteSpace(teacher?.avatarKey) ? "A" : teacher.avatarKey;
+            var teacherSprite = ClassroomQuizAvatarCatalog.GetTeacherSprite();
+            if (_ui.TeacherAvatarImage != null && teacherSprite != null)
+            {
+                _ui.TeacherAvatarImage.sprite = teacherSprite;
+                _ui.TeacherAvatarImage.color = Color.white;
+                _ui.TeacherAvatarImage.gameObject.SetActive(true);
+                if (_ui.TeacherAvatar != null) _ui.TeacherAvatar.text = string.Empty;
+            }
+            else if (_ui.TeacherAvatar != null)
+            {
+                _ui.TeacherAvatar.text = string.IsNullOrWhiteSpace(teacher?.avatarKey) ? "GV" : teacher.avatarKey;
+            }
             _ui.TeacherName.text = string.IsNullOrWhiteSpace(teacher?.displayName) ? "Giáo viên" : teacher.displayName;
 
             foreach (var seat in _ui.StudentSeats)
             {
+                if (seat.AvatarImage != null)
+                {
+                    seat.AvatarImage.gameObject.SetActive(false);
+                }
                 seat.Avatar.text = "—";
                 seat.Name.text = "Chỗ trống";
                 seat.Root.SetActive(true);
@@ -598,7 +613,19 @@ namespace ClassroomQuiz.Gameplay
             {
                 if (student == null || student.role == "Teacher" || student.seatIndex < 0 || student.seatIndex >= _ui.StudentSeats.Length) continue;
                 var seat = _ui.StudentSeats[student.seatIndex];
-                seat.Avatar.text = string.IsNullOrWhiteSpace(student.avatarKey) ? "A" : student.avatarKey;
+                var avatarKey = ClassroomQuizAvatarCatalog.NormalizeStudentKey(student.avatarKey);
+                var studentSprite = ClassroomQuizAvatarCatalog.GetStudentSprite(avatarKey);
+                if (seat.AvatarImage != null && studentSprite != null)
+                {
+                    seat.AvatarImage.sprite = studentSprite;
+                    seat.AvatarImage.color = Color.white;
+                    seat.AvatarImage.gameObject.SetActive(true);
+                    seat.Avatar.text = string.Empty;
+                }
+                else
+                {
+                    seat.Avatar.text = avatarKey;
+                }
                 seat.Name.text = student.displayName ?? "Học sinh";
             }
         }
@@ -688,7 +715,19 @@ namespace ClassroomQuiz.Gameplay
             }
 
             _ui.CountdownOverlay.SetActive(false);
-            _ui.WinnerAvatar.text = string.IsNullOrWhiteSpace(winner?.winnerAvatarKey) ? "A" : winner.winnerAvatarKey;
+            var winnerKey = ClassroomQuizAvatarCatalog.NormalizeStudentKey(winner?.winnerAvatarKey);
+            var winnerSprite = ClassroomQuizAvatarCatalog.GetStudentSprite(winnerKey);
+            if (_ui.WinnerAvatarImage != null && winnerSprite != null)
+            {
+                _ui.WinnerAvatarImage.sprite = winnerSprite;
+                _ui.WinnerAvatarImage.color = Color.white;
+                _ui.WinnerAvatarImage.gameObject.SetActive(true);
+                _ui.WinnerAvatar.text = string.Empty;
+            }
+            else
+            {
+                _ui.WinnerAvatar.text = winnerKey;
+            }
             _ui.WinnerName.text = string.IsNullOrWhiteSpace(winner?.winnerName) ? "Chưa có học sinh" : winner.winnerName;
             _ui.WinnerOverlay.SetActive(true);
             StartCoroutine(LoadResultsAfterWinnerDisplay());

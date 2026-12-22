@@ -13,11 +13,38 @@ internal static class DatabaseApi
         PropertyNameCaseInsensitive = true
     };
 
+    public static string ConfiguredApiUrl => ApiUrl;
+
     private static string ApiUrl => Environment.GetEnvironmentVariable("CLASSROOM_QUIZ_DB_API")
         ?? "http://127.0.0.1/ClassroomQuizApi/api.php";
 
     private static string ServiceKey => Environment.GetEnvironmentVariable("CLASSROOM_QUIZ_SERVICE_KEY")
         ?? "ClassroomQuiz-local-change-this-key";
+
+    public static async Task<(bool Ok, string Message)> CheckHealthAsync()
+    {
+        try
+        {
+            var json = JsonSerializer.Serialize(new { action = "health" }, JsonOptions);
+            using var response = await Http.PostAsync(ApiUrl, new StringContent(json, Encoding.UTF8, "application/json")).ConfigureAwait(false);
+            var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return (false, $"HTTP {(int)response.StatusCode}");
+            }
+
+            using var document = JsonDocument.Parse(body);
+            var ok = document.RootElement.TryGetProperty("success", out var successProp) && successProp.ValueKind == JsonValueKind.True;
+            var message = document.RootElement.TryGetProperty("message", out var msgProp) && msgProp.ValueKind == JsonValueKind.String
+                ? msgProp.GetString() ?? "Sẵn sàng"
+                : (ok ? "Sẵn sàng" : "Phản hồi không hợp lệ");
+            return (ok, message);
+        }
+        catch (Exception exception)
+        {
+            return (false, exception.Message);
+        }
+    }
 
     public static async Task<VerifiedAccount?> VerifyTokenAsync(string token)
     {

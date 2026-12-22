@@ -60,17 +60,23 @@ function database(): PDO
 
 function seedLessonQuestions(PDO $pdo): void
 {
-    if ((int)$pdo->query('SELECT COUNT(*) FROM lesson_questions')->fetchColumn() > 0) {
-        return;
-    }
     $seedJson = file_get_contents(__DIR__ . '/lesson_questions_seed.json');
     $lessons = json_decode($seedJson === false ? '' : $seedJson, true);
     if (!is_array($lessons)) {
         throw new RuntimeException('Lesson question seed is missing or invalid.');
     }
+    $check = $pdo->prepare('SELECT COUNT(*) FROM lesson_questions WHERE lesson_id = ?');
     $insert = $pdo->prepare('INSERT INTO lesson_questions (lesson_id, lesson_title, lesson_summary, sequence_index, prompt, options_json, correct_index, explanation, difficulty) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
     foreach ($lessons as $lesson) {
         if (!is_array($lesson) || !is_array($lesson['questions'] ?? null)) {
+            continue;
+        }
+        $lessonId = (int)($lesson['lessonId'] ?? 0);
+        if ($lessonId < 1 || $lessonId > 42) {
+            continue;
+        }
+        $check->execute([$lessonId]);
+        if ((int)$check->fetchColumn() > 0) {
             continue;
         }
         foreach ($lesson['questions'] as $index => $question) {
@@ -78,7 +84,7 @@ function seedLessonQuestions(PDO $pdo): void
                 continue;
             }
             $insert->execute([
-                (int)($lesson['lessonId'] ?? 0),
+                $lessonId,
                 substr((string)($lesson['title'] ?? ''), 0, 160),
                 substr((string)($lesson['summary'] ?? ''), 0, 500),
                 $index + 1,
@@ -250,15 +256,14 @@ try {
         $summary = trim((string)($input['summary'] ?? ''));
         $questions = $input['questions'] ?? null;
         if ($lessonId < 1 || $lessonId > 42 || $title === '' || mb_strlen($title) > 160 || mb_strlen($summary) > 500
-            || !is_array($questions) || count($questions) < 2 || count($questions) > 5) {
-            respond(['success' => false, 'error' => 'Thông tin bài học cần tên hợp lệ và từ 2 đến 5 câu.'], 400);
+            || !is_array($questions) || count($questions) < 2 || count($questions) > 20) {
+            respond(['success' => false, 'error' => 'Thông tin bài học cần tên hợp lệ và từ 2 đến 20 câu.'], 400);
         }
         foreach ($questions as $index => $question) {
             if (!is_array($question) || trim((string)($question['prompt'] ?? '')) === '' || mb_strlen((string)$question['prompt']) > 1200
                 || !is_array($question['options'] ?? null) || count($question['options']) !== 4
-                || (int)($question['correctIndex'] ?? -1) < 0 || (int)($question['correctIndex'] ?? -1) > 3
-                || trim((string)($question['explanation'] ?? '')) === '') {
-                respond(['success' => false, 'error' => 'Câu ' . ($index + 1) . ' chưa đủ nội dung, 4 đáp án, đáp án đúng hoặc lời giải.'], 400);
+                || (int)($question['correctIndex'] ?? -1) < 0 || (int)($question['correctIndex'] ?? -1) > 3) {
+                respond(['success' => false, 'error' => 'Câu ' . ($index + 1) . ' chưa đủ nội dung, 4 đáp án hoặc đáp án đúng.'], 400);
             }
             foreach ($question['options'] as $option) {
                 if (trim((string)$option) === '') {

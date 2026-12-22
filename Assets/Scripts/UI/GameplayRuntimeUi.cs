@@ -10,6 +10,7 @@ namespace ClassroomQuiz.UI
     {
         public GameObject Root;
         public TMP_Text Avatar;
+        public Image AvatarImage;
         public TMP_Text Name;
         public TMP_Text Points;
     }
@@ -30,11 +31,13 @@ namespace ClassroomQuiz.UI
         public TMP_Text FeedbackTitle;
         public TMP_Text FeedbackBody;
         public TMP_Text TeacherAvatar;
+        public Image TeacherAvatarImage;
         public TMP_Text TeacherName;
         public TMP_Text TeacherQuestionText;
         public TMP_Text TeacherTimerText;
         public TMP_Text TeacherStatusText;
         public TMP_Text WinnerAvatar;
+        public Image WinnerAvatarImage;
         public TMP_Text WinnerName;
         public GameObject CountdownOverlay;
         public GameObject FeedbackPanel;
@@ -72,6 +75,7 @@ namespace ClassroomQuiz.UI
             if (authoredUi != null && authoredUi.References != null)
             {
                 EnsureModePanels(authoredUi.References);
+                EnsureAvatarSprites(authoredUi.References);
                 return authoredUi.References;
             }
 
@@ -112,8 +116,64 @@ namespace ClassroomQuiz.UI
 
             BuildCountdownAndWinnerOverlays(background.transform, refs);
             EnsureModePanels(refs);
+            EnsureAvatarSprites(refs);
             refs.Canvas.gameObject.AddComponent<GameplayUiReferences>().SetReferences(refs);
             return refs;
+        }
+
+        public static void EnsureAuthoredControls(GameplayUiRefs refs)
+        {
+            if (refs == null) return;
+            EnsureModePanels(refs);
+            EnsureAvatarSprites(refs);
+        }
+
+        private static void EnsureAvatarSprites(GameplayUiRefs refs)
+        {
+            if (refs == null) return;
+
+            if (refs.TeacherAvatar != null)
+            {
+                var tRect = refs.TeacherAvatar.rectTransform;
+                refs.TeacherAvatarImage = ClassroomQuizAvatarCatalog.EnsureChildImage(
+                    tRect.parent,
+                    "Teacher Avatar Sprite",
+                    new Vector2(78, 78),
+                    tRect.anchoredPosition);
+                var teacherSprite = ClassroomQuizAvatarCatalog.GetTeacherSprite();
+                if (teacherSprite != null && refs.TeacherAvatarImage != null)
+                {
+                    refs.TeacherAvatarImage.sprite = teacherSprite;
+                    refs.TeacherAvatarImage.color = Color.white;
+                    refs.TeacherAvatar.text = string.Empty;
+                }
+            }
+
+            if (refs.StudentSeats != null)
+            {
+                foreach (var seat in refs.StudentSeats)
+                {
+                    if (seat == null || seat.Root == null) continue;
+                    var pos = seat.Avatar != null ? seat.Avatar.rectTransform.anchoredPosition : new Vector2(0, 24);
+                    seat.AvatarImage = ClassroomQuizAvatarCatalog.EnsureChildImage(
+                        seat.Root.transform,
+                        "Avatar Sprite",
+                        new Vector2(62, 62),
+                        pos);
+                    if (seat.AvatarImage != null) seat.AvatarImage.gameObject.SetActive(false);
+                }
+            }
+
+            if (refs.WinnerAvatar != null)
+            {
+                var wRect = refs.WinnerAvatar.rectTransform;
+                refs.WinnerAvatarImage = ClassroomQuizAvatarCatalog.EnsureChildImage(
+                    wRect.parent,
+                    "Winner Avatar Sprite",
+                    new Vector2(210, 210),
+                    wRect.anchoredPosition);
+                if (refs.WinnerAvatarImage != null) refs.WinnerAvatarImage.gameObject.SetActive(false);
+            }
         }
 
         private static void EnsureModePanels(GameplayUiRefs refs)

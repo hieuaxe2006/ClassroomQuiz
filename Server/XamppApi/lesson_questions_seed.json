@@ -70,5 +70,77 @@
       {"prompt":"4 quyển vở giá 20.000 đồng. Nếu giá mỗi quyển như nhau, 7 quyển giá bao nhiêu?","options":["27.000 đồng","30.000 đồng","35.000 đồng","40.000 đồng"],"correctIndex":2,"explanation":"Mỗi quyển giá 20.000 ÷ 4 = 5.000 đồng. 7 quyển giá 7 × 5.000 = 35.000 đồng.","difficulty":"Practice"},
       {"prompt":"Chia 80.000 đồng theo tỉ lệ 3 : 5. Phần nhỏ hơn nhận bao nhiêu?","options":["24.000 đồng","30.000 đồng","32.000 đồng","50.000 đồng"],"correctIndex":1,"explanation":"Tổng số phần là 3 + 5 = 8. Mỗi phần 80.000 ÷ 8 = 10.000 đồng. Phần nhỏ hơn gồm 3 phần, nhận 30.000 đồng.","difficulty":"Advanced"}
     ]
+  },
+  {
+    "lessonId": 7,
+    "title": "Bài 7 — Khoa học tự nhiên",
+    "summary": "Khám phá nước, quang hợp, hệ Mặt Trời, năng lượng và các hiện tượng quanh ta.",
+    "questions": [
+      {"prompt":"Hành tinh nào nằm gần Mặt Trời nhất trong hệ Mặt Trời?","options":["Sao Kim","Sao Thủy","Sao Hỏa","Trái Đất"],"correctIndex":1,"explanation":"Thứ tự từ Mặt Trời ra ngoài là Sao Thủy, Sao Kim, Trái Đất, Sao Hỏa... nên Sao Thủy gần nhất.","difficulty":"Basic"},
+      {"prompt":"Khí nào cây xanh hấp thụ chủ yếu trong quá trình quang hợp?","options":["Oxy (O₂)","Nitơ (N₂)","Cacbonic (CO₂)","Hydro (H₂)"],"correctIndex":2,"explanation":"Cây xanh dùng ánh sáng Mặt Trời để chuyển hóa CO₂ và nước thành chất hữu cơ và giải phóng oxy.","difficulty":"Basic"},
+      {"prompt":"Ở áp suất tiêu chuẩn, nước tinh khiết sôi ở nhiệt độ bao nhiêu?","options":["0 °C","50 °C","100 °C","120 °C"],"correctIndex":2,"explanation":"Ở áp suất khí quyển tiêu chuẩn (1 atm), nước đóng băng ở 0 °C và sôi ở 100 °C.","difficulty":"Basic"},
+      {"prompt":"Cơ quan nào trong cơ thể người có nhiệm vụ bơm máu đi nuôi toàn cơ thể?","options":["Phổi","Tim","Gan","Dạ dày"],"correctIndex":1,"explanation":"Tim hoạt động như một máy bơm co bóp liên tục giúp máu lưu thông khắp hệ tuần hoàn.","difficulty":"Practice"},
+      {"prompt":"Nguồn năng lượng nào sau đây là năng lượng tái tạo?","options":["Than đá","Dầu mỏ","Ánh sáng Mặt Trời","Khí đốt tự nhiên"],"correctIndex":2,"explanation":"Năng lượng Mặt Trời tự nhiên liên tục được bổ sung và không cạn kiệt như nhiên liệu hóa thạch.","difficulty":"Practice"}
+    ]
+  },
+  {
+    "lessonId": 8,
+    "title": "Bài 8 — Lịch sử & Địa lý Việt Nam",
+    "summary": "Kiến thức thú vị về địa lý đất nước, sông ngòi, thủ đô và các mốc lịch sử tiêu biểu.",
+    "questions": [
+      {"prompt":"Thủ đô của nước Cộng hòa Xã hội Chủ nghĩa Việt Nam là thành phố nào?","options":["Đà Nẵng","TP. Hồ Chí Minh","Hà Nội","Huế"],"correctIndex":2,"explanation":"Hà Nội là thủ đô ngàn năm văn hiến của Việt Nam.","difficulty":"Basic"},
+      {"prompt":"Dòng sông nào nổi tiếng là con sông lớn nhất ở miền Bắc Việt Nam?","options":["Sông Tiền","Sông Hồng","Sông Hương","Sông Cửu Long"],"correctIndex":1,"explanation":"Sông Hồng bồi đắp nên đồng bằng Bắc Bộ rộng lớn và chảy qua thủ đô Hà Nội.","difficulty":"Basic"},
+      {"prompt":"Việt Nam nằm ở khu vực nào của châu Á?","options":["Đông Nam Á","Đông Bắc Á","Trung Á","Tây Á"],"correctIndex":0,"explanation":"Việt Nam nằm ở phía đông bán đảo Đông Dương, thuộc khu vực Đông Nam Á.","difficulty":"Basic"},
+      {"prompt":"Chiến thắng Điện Biên Phủ lịch sử diễn ra vào năm nào?","options":["1945","1954","1968","1975"],"correctIndex":1,"explanation":"Chiến thắng Điện Biên Phủ diễn ra ngày 7/5/1954, 'lừng lẫy năm châu, chấn động địa cầu'.","difficulty":"Practice"},
+      {"prompt":"Đỉnh núi cao nhất Việt Nam (được mệnh danh là Nóc nhà Đông Dương) là gì?","options":["Bà Đen","Ngọc Linh","Fansipan","Bạch Mã"],"correctIndex":2,"explanation":"Đỉnh Fansipan thuộc dãy Hoàng Liên Sơn có độ cao 3.143 m, là đỉnh núi cao nhất Việt Nam và Đông Dương.","difficulty":"Practice"}
+    ]
+  },
+  {
+    "lessonId": 9,
+    "title": "Bài 9 — Ngữ văn & Tiếng Việt",
+    "summary": "Ôn tập từ loại, biện pháp tu từ, thành ngữ và kỹ năng diễn đạt tiếng Việt.",
+    "questions": [
+      {"prompt":"Từ nào sau đây là động từ?","options":["Xinh đẹp","Chạy nhảy","Bàn ghế","Thông minh"],"correctIndex":1,"explanation":"'Chạy nhảy' chỉ hoạt động nên là động từ. 'Xinh đẹp', 'thông minh' là tính từ; 'bàn ghế' là danh từ.","difficulty":"Basic"},
+      {"prompt":"Câu 'Mặt trời xuống biển như hòn lửa' sử dụng biện pháp tu từ nào?","options":["Nhân hóa","So sánh","Hoán dụ","Điệp ngữ"],"correctIndex":1,"explanation":"Từ 'như' so sánh mặt trời với hòn lửa, tạo hình ảnh sinh động.","difficulty":"Basic"},
+      {"prompt":"Thành ngữ 'Uống nước nhớ nguồn' khuyên chúng ta điều gì?","options":["Tiết kiệm nước sạch","Biết ơn người đã giúp đỡ, tạo dựng","Rèn luyện thể thao","Bảo vệ môi trường"],"correctIndex":1,"explanation":"'Uống nước nhớ nguồn' nhắc nhở lòng biết ơn đối với thế hệ đi trước và cội nguồn.","difficulty":"Practice"},
+      {"prompt":"Trong câu 'Chú mèo nhỏ đang sưởi nắng trên hiên nhà', từ 'nhỏ' là từ loại gì?","options":["Danh từ","Động từ","Tính từ","Số từ"],"correctIndex":2,"explanation":"'Nhỏ' miêu tả đặc điểm, kích thước của chú mèo nên là tính từ.","difficulty":"Practice"},
+      {"prompt":"Từ nào viết đúng chính tả?","options":["Chân trọng","Trân trọng","Trân chọng","Chân chọng"],"correctIndex":1,"explanation":"Từ đúng chính tả là 'trân trọng' (với nghĩa kính trọng, quý mến).","difficulty":"Practice"}
+    ]
+  },
+  {
+    "lessonId": 10,
+    "title": "Bài 10 — Tiếng Anh giao tiếp cơ bản",
+    "summary": "Từ vựng lớp học, thì hiện tại đơn và các mẫu câu hỏi đáp thông dụng.",
+    "questions": [
+      {"prompt":"Từ tiếng Anh nào có nghĩa là 'bảng phấn' trong lớp học?","options":["Notebook","Chalkboard","Pencil","Backpack"],"correctIndex":1,"explanation":"'Chalkboard' là bảng phấn (hay black/green board). 'Notebook' là vở, 'backpack' là ba lô.","difficulty":"Basic"},
+      {"prompt":"Chọn câu trả lời đúng: 'She ___ to school every day.'","options":["go","goes","going","gone"],"correctIndex":1,"explanation":"Chủ ngữ ngôi thứ ba số ít 'She' ở thì hiện tại đơn đi với động từ thêm -es: 'goes'.","difficulty":"Basic"},
+      {"prompt":"Nghĩa của cụm từ 'Raise your hand' là gì?","options":["Mở sách ra","Giơ tay lên","Đứng lên","Ngồi xuống"],"correctIndex":1,"explanation":"Trong lớp học, 'Raise your hand' nghĩa là giơ tay phát biểu.","difficulty":"Basic"},
+      {"prompt":"Từ nào trái nghĩa với 'fast' (nhanh)?","options":["Tall","Slow","Happy","Bright"],"correctIndex":1,"explanation":"'Slow' (chậm) là từ trái nghĩa của 'fast' (nhanh).","difficulty":"Practice"},
+      {"prompt":"Điền từ đúng: 'How ___ students are there in your class?'","options":["much","many","old","long"],"correctIndex":1,"explanation":"'Students' là danh từ đếm được số nhiều nên dùng 'How many'.","difficulty":"Practice"}
+    ]
+  },
+  {
+    "lessonId": 11,
+    "title": "Bài 11 — Tin học & Công nghệ",
+    "summary": "Tìm hiểu phần cứng, phần mềm, mạng LAN, an toàn thông tin và tư duy lập trình.",
+    "questions": [
+      {"prompt":"Thiết bị nào sau đây là thiết bị nhập dữ liệu (Input)?","options":["Màn hình","Loa","Bàn phím","Máy in"],"correctIndex":2,"explanation":"Bàn phím dùng để nhập chữ và lệnh vào máy tính; màn hình, loa, máy in là thiết bị xuất.","difficulty":"Basic"},
+      {"prompt":"Tổ hợp phím nào thường dùng để sao chép (Copy) trên Windows?","options":["Ctrl + V","Ctrl + C","Ctrl + X","Ctrl + Z"],"correctIndex":1,"explanation":"Ctrl + C là sao chép, Ctrl + V là dán, Ctrl + X là cắt, Ctrl + Z là hoàn tác.","difficulty":"Basic"},
+      {"prompt":"Mạng LAN là viết tắt của cụm từ nào?","options":["Large Area Network","Local Area Network","Long Access Node","Light Audio Network"],"correctIndex":1,"explanation":"LAN (Local Area Network) là mạng cục bộ kết nối các thiết bị trong phạm vi gần như phòng học.","difficulty":"Practice"},
+      {"prompt":"1 Byte bằng bao nhiêu bit?","options":["4 bit","8 bit","16 bit","1024 bit"],"correctIndex":1,"explanation":"Theo chuẩn máy tính hiện đại, 1 Byte gồm đúng 8 bit.","difficulty":"Practice"},
+      {"prompt":"Hành động nào giúp bảo vệ tài khoản trực tuyến an toàn hơn?","options":["Dùng mật khẩu 123456","Chia sẻ mật khẩu cho bạn bè","Dùng mật khẩu mạnh và không chia sẻ","Ghi mật khẩu lên bảng lớp"],"correctIndex":2,"explanation":"Mật khẩu mạnh kết hợp chữ hoa, chữ thường, số, ký tự đặc biệt và giữ bí mật giúp bảo vệ tài khoản.","difficulty":"Practice"}
+    ]
+  },
+  {
+    "lessonId": 12,
+    "title": "Bài 12 — Tư duy Logic & Đố vui IQ",
+    "summary": "Những câu đố suy luận nhanh, quy luật dãy số và phản xạ thông minh cho cả lớp.",
+    "questions": [
+      {"prompt":"Tìm số tiếp theo của dãy: 2, 4, 8, 16, ...","options":["20","24","30","32"],"correctIndex":3,"explanation":"Mỗi số sau gấp đôi số trước: 16 × 2 = 32.","difficulty":"Basic"},
+      {"prompt":"Có 3 quả táo trên bàn, bạn lấy đi 2 quả. Vậy bạn có bao nhiêu quả táo?","options":["1 quả","2 quả","3 quả","5 quả"],"correctIndex":1,"explanation":"Đọc kỹ đề: chính bạn đã lấy đi 2 quả, nên trên tay bạn có 2 quả táo!","difficulty":"Basic"},
+      {"prompt":"Một năm bình thường có bao nhiêu tháng có ít nhất 28 ngày?","options":["1 tháng","6 tháng","11 tháng","12 tháng"],"correctIndex":3,"explanation":"Tất cả 12 tháng đều có ít nhất 28 ngày (tháng 2 có 28 hoặc 29 ngày).","difficulty":"Practice"},
+      {"prompt":"Tìm số tiếp theo: 1, 1, 2, 3, 5, 8, ...","options":["11","12","13","15"],"correctIndex":2,"explanation":"Đây là dãy Fibonacci: mỗi số bằng tổng hai số đứng trước. 5 + 8 = 13.","difficulty":"Practice"},
+      {"prompt":"Nếu hôm qua là thứ Sáu thì ngày mai là thứ mấy?","options":["Thứ Bảy","Chủ Nhật","Thứ Hai","Thứ Ba"],"correctIndex":1,"explanation":"Hôm qua là thứ Sáu nên hôm nay là thứ Bảy, vậy ngày mai là Chủ Nhật.","difficulty":"Practice"}
+    ]
   }
 ]

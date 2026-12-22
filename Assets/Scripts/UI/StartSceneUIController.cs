@@ -146,10 +146,16 @@ namespace ClassroomQuiz.UI
         private bool _historyDetailsOpen;
         private string _lastConnectionError = string.Empty;
         private string _pendingAvatar = "A";
+        private int _selectedModeIndex;
+        private int _selectedTeamCount = 2;
+        private int _selectedLessonIndex;
+        private int _selectedDurationIndex = 2;
+        private readonly List<Button> _lessonChoiceButtons = new List<Button>();
         private List<StudyMaterial> _studyMaterials = new List<StudyMaterial>();
 
         private void Awake()
         {
+            RemoveDuplicateEventSystems();
             _lessonRepository = new JsonLessonRepository();
             _lessons = _lessonRepository.LoadLessons();
             _ui = StartSceneRuntimeUi.Build(transform);
@@ -160,6 +166,22 @@ namespace ClassroomQuiz.UI
             UpdateLessonSummary();
             StartCoroutine(LoadLessonCatalog());
             SetScreen(_ui.MainPanel);
+        }
+
+        private static void RemoveDuplicateEventSystems()
+        {
+            var eventSystems = FindObjectsByType<UnityEngine.EventSystems.EventSystem>(FindObjectsSortMode.None);
+            if (eventSystems == null || eventSystems.Length <= 1) return;
+            var keep = UnityEngine.EventSystems.EventSystem.current != null
+                ? UnityEngine.EventSystems.EventSystem.current
+                : eventSystems[0];
+            for (var i = 0; i < eventSystems.Length; i++)
+            {
+                if (eventSystems[i] != null && eventSystems[i] != keep)
+                {
+                    eventSystems[i].gameObject.SetActive(false);
+                }
+            }
         }
 
         private IEnumerator LoadLessonCatalog()
@@ -263,8 +285,11 @@ namespace ClassroomQuiz.UI
             _ui.SaveSettingsButton.onClick.AddListener(SaveSettings);
             _ui.StartGameButton.onClick.AddListener(OnStartGameClicked);
             if (_ui.AutoAssignTeamsButton != null) _ui.AutoAssignTeamsButton.onClick.AddListener(OnAutoAssignTeamsClicked);
+            _ui.QuestionEditorAddButton.onClick.RemoveAllListeners();
             _ui.QuestionEditorAddButton.onClick.AddListener(AddEditorQuestion);
+            _ui.QuestionEditorSaveButton.onClick.RemoveAllListeners();
             _ui.QuestionEditorSaveButton.onClick.AddListener(SaveEditedQuestions);
+            _ui.QuestionEditorCancelButton.onClick.RemoveAllListeners();
             _ui.QuestionEditorCancelButton.onClick.AddListener(ShowCreateRoomPanel);
             _ui.CopyRoomCodeButton.onClick.AddListener(CopyRoomCode);
             _ui.WaitingLeaveButton.onClick.AddListener(LeaveRoom);
@@ -277,20 +302,191 @@ namespace ClassroomQuiz.UI
             });
 
             _ui.VolumeSlider.onValueChanged.AddListener(value => AudioListener.volume = value);
-            _ui.LessonDropdown.onValueChanged.AddListener(_ => UpdateLessonSummary());
-            _ui.ModeDropdown.onValueChanged.AddListener(OnModeChanged);
-            OnModeChanged(_ui.ModeDropdown.value);
+            if (_ui.LessonDropdown != null)
+            {
+                _ui.LessonDropdown.onValueChanged.RemoveAllListeners();
+                _ui.LessonDropdown.onValueChanged.AddListener(OnLessonSelected);
+            }
+            if (_ui.DurationChoiceButtons != null)
+            {
+                for (var i = 0; i < _ui.DurationChoiceButtons.Length; i++)
+                {
+                    var durBtn = _ui.DurationChoiceButtons[i];
+                    if (durBtn == null) continue;
+                    var durIdx = i;
+                    durBtn.onClick.RemoveAllListeners();
+                    durBtn.onClick.AddListener(() => OnDurationChanged(durIdx));
+                }
+            }
+            if (_ui.ModeChoiceButtons != null)
+            {
+                for (var i = 0; i < _ui.ModeChoiceButtons.Length; i++)
+                {
+                    var modeBtn = _ui.ModeChoiceButtons[i];
+                    if (modeBtn == null) continue;
+                    var modeIdx = i;
+                    modeBtn.onClick.RemoveAllListeners();
+                    modeBtn.onClick.AddListener(() => OnModeChanged(modeIdx));
+                }
+            }
+            if (_ui.TeamCountButtons != null)
+            {
+                for (var i = 0; i < _ui.TeamCountButtons.Length; i++)
+                {
+                    var teamBtn = _ui.TeamCountButtons[i];
+                    if (teamBtn == null) continue;
+                    var count = i + 2;
+                    teamBtn.onClick.RemoveAllListeners();
+                    teamBtn.onClick.AddListener(() => OnTeamCountChanged(count));
+                }
+            }
+            if (_ui.ModeDropdown != null)
+            {
+                _ui.ModeDropdown.onValueChanged.RemoveListener(OnModeChanged);
+                _ui.ModeDropdown.onValueChanged.AddListener(OnModeChanged);
+            }
+            _selectedModeIndex = _ui.ModeDropdown != null ? Mathf.Clamp(_ui.ModeDropdown.value, 0, 2) : 0;
+            _selectedTeamCount = _ui.TeamCountDropdown != null ? Mathf.Clamp(_ui.TeamCountDropdown.value + 2, 2, 4) : 2;
+            _selectedDurationIndex = _ui.DurationDropdown != null ? Mathf.Clamp(_ui.DurationDropdown.value, 0, 3) : 2;
+            OnModeChanged(_selectedModeIndex);
+            OnTeamCountChanged(_selectedTeamCount);
+            OnDurationChanged(_selectedDurationIndex);
+        }
+
+        private void OnDurationChanged(int durationIndex)
+        {
+            _selectedDurationIndex = Mathf.Clamp(durationIndex, 0, 3);
+            if (_ui.DurationDropdown != null)
+            {
+                _ui.DurationDropdown.SetValueWithoutNotify(_selectedDurationIndex);
+                _ui.DurationDropdown.RefreshShownValue();
+            }
+            if (_ui.DurationChoiceButtons != null)
+            {
+                for (var i = 0; i < _ui.DurationChoiceButtons.Length; i++)
+                {
+                    var btn = _ui.DurationChoiceButtons[i];
+                    if (btn == null) continue;
+                    var selected = i == _selectedDurationIndex;
+                    var outline = btn.GetComponent<Outline>();
+                    if (outline != null) outline.enabled = selected;
+                    var img = btn.GetComponent<Image>();
+                    if (img != null) img.color = selected ? Color.white : new Color(0.75f, 0.78f, 0.84f, 0.9f);
+                }
+            }
+        }
+
+        private void OnLessonSelected(int lessonIndex)
+        {
+            if (_lessons == null || _lessons.Count == 0) return;
+            _selectedLessonIndex = Mathf.Clamp(lessonIndex, 0, _lessons.Count - 1);
+            if (_ui.LessonDropdown != null)
+            {
+                _ui.LessonDropdown.SetValueWithoutNotify(_selectedLessonIndex);
+                _ui.LessonDropdown.RefreshShownValue();
+            }
+            RefreshLessonButtonSelection();
+            UpdateLessonSummary();
+        }
+
+        private void RefreshLessonButtonSelection()
+        {
+            for (var i = 0; i < _lessonChoiceButtons.Count; i++)
+            {
+                var btn = _lessonChoiceButtons[i];
+                if (btn == null) continue;
+                var selected = i == _selectedLessonIndex;
+                var outline = btn.GetComponent<Outline>();
+                if (outline != null) outline.enabled = selected;
+                var img = btn.GetComponent<Image>();
+                if (img != null)
+                {
+                    var lesson = i < _lessons.Count ? _lessons[i] : null;
+                    var ready = lesson != null && lesson.status == LessonStatus.Ready && lesson.IsReadyForRoom;
+                    if (img.sprite != null)
+                    {
+                        img.color = selected
+                            ? new Color(1f, 0.95f, 0.72f, 1f)
+                            : (ready ? Color.white : new Color(0.84f, 0.86f, 0.9f, 0.86f));
+                    }
+                    else
+                    {
+                        img.color = selected
+                            ? RuntimeUiFactory.Hex("FFF2B2")
+                            : (ready ? RuntimeUiFactory.Hex("EAF4FC") : RuntimeUiFactory.Hex("E9ECEF"));
+                    }
+                }
+            }
         }
 
         private void OnModeChanged(int modeIndex)
         {
-            var isTeamBattle = modeIndex == 1;
-            if (_ui.TeamCountRow != null) RuntimeUiFactory.SetVisible(_ui.TeamCountRow, isTeamBattle);
+            _selectedModeIndex = Mathf.Clamp(modeIndex, 0, 2);
+            if (_ui.ModeDropdown != null)
+            {
+                _ui.ModeDropdown.SetValueWithoutNotify(_selectedModeIndex);
+                _ui.ModeDropdown.RefreshShownValue();
+            }
+
+            var isTeamBattle = _selectedModeIndex == 1;
+            if (_ui.TeamCountRow != null)
+            {
+                RuntimeUiFactory.SetVisible(_ui.TeamCountRow, isTeamBattle);
+            }
+
+            if (_ui.ModeChoiceButtons != null)
+            {
+                for (var i = 0; i < _ui.ModeChoiceButtons.Length; i++)
+                {
+                    var btn = _ui.ModeChoiceButtons[i];
+                    if (btn == null) continue;
+                    var selected = i == _selectedModeIndex;
+                    var outline = btn.GetComponent<Outline>();
+                    if (outline != null) outline.enabled = selected;
+                    btn.transform.localScale = selected ? Vector3.one * 1.06f : Vector3.one * 0.96f;
+                    var img = btn.GetComponent<Image>();
+                    if (img != null) img.color = selected ? Color.white : new Color(0.75f, 0.78f, 0.84f, 0.9f);
+                }
+            }
+
+            if (_ui.ModeDescriptionText != null)
+            {
+                _ui.ModeDescriptionText.text = _selectedModeIndex switch
+                {
+                    1 => "Đấu tổ đội — Chia đội ngẫu nhiên, cộng điểm theo tổ.",
+                    2 => "Đoàn kết — Cả lớp hợp sức đánh bại Boss Kiến Thức.",
+                    _ => "Kiểm tra cá nhân — trả lời nhanh, điểm cao."
+                };
+            }
+        }
+
+        private void OnTeamCountChanged(int teamCount)
+        {
+            _selectedTeamCount = Mathf.Clamp(teamCount, 2, 4);
+            var idx = _selectedTeamCount - 2;
+            if (_ui.TeamCountDropdown != null)
+            {
+                _ui.TeamCountDropdown.SetValueWithoutNotify(idx);
+                _ui.TeamCountDropdown.RefreshShownValue();
+            }
+            if (_ui.TeamCountButtons != null)
+            {
+                for (var i = 0; i < _ui.TeamCountButtons.Length; i++)
+                {
+                    var btn = _ui.TeamCountButtons[i];
+                    if (btn == null) continue;
+                    var selected = i == idx;
+                    var outline = btn.GetComponent<Outline>();
+                    if (outline != null) outline.enabled = selected;
+                    var img = btn.GetComponent<Image>();
+                    if (img != null) img.color = selected ? Color.white : new Color(0.75f, 0.78f, 0.84f, 0.9f);
+                }
+            }
         }
 
         private string SelectedMode()
         {
-            return _ui.ModeDropdown.value switch
+            return _selectedModeIndex switch
             {
                 0 => "Exam",
                 1 => "TeamBattle",
@@ -306,7 +502,15 @@ namespace ClassroomQuiz.UI
             var volume = ClassroomQuizPreferences.GetFloat("ClassroomQuiz.Volume", 1f);
             _ui.VolumeSlider.SetValueWithoutNotify(volume);
             AudioListener.volume = volume;
-            _ui.AvatarPreview.text = ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A");
+            var savedAvatar = ClassroomQuizAvatarCatalog.NormalizeStudentKey(ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A"));
+            if (_ui.AvatarPreviewImage != null)
+            {
+                _ui.AvatarPreviewImage.sprite = ClassroomQuizAvatarCatalog.GetStudentSprite(savedAvatar);
+                _ui.AvatarPreviewImage.color = Color.white;
+            }
+            _ui.AvatarPreview.text = _ui.AvatarPreviewImage != null && _ui.AvatarPreviewImage.sprite != null
+                ? ClassroomQuizAvatarCatalog.DisplayNameForKey(savedAvatar)
+                : savedAvatar;
             _ui.ConnectingRetryButton.gameObject.SetActive(false);
         }
 
@@ -321,21 +525,65 @@ namespace ClassroomQuiz.UI
                 options.Add($"{lesson.lessonId:00} · {lesson.title} — {marker}{demo}");
             }
 
-            _ui.LessonDropdown.ClearOptions();
-            _ui.LessonDropdown.AddOptions(options);
-            _ui.LessonDropdown.SetValueWithoutNotify(0);
-            _ui.QuestionSetDropdown.ClearOptions();
-            _ui.QuestionSetDropdown.AddOptions(new List<string> { "Bộ câu hỏi đang lưu của bài" });
-            _ui.QuestionSetDropdown.SetValueWithoutNotify(0);
-            _ui.QuestionSetDropdown.RefreshShownValue();
-            _ui.LessonDropdown.RefreshShownValue();
+            _selectedLessonIndex = _lessons.Count == 0 ? 0 : Mathf.Clamp(_selectedLessonIndex, 0, _lessons.Count - 1);
+            if (_ui.LessonDropdown != null)
+            {
+                _ui.LessonDropdown.ClearOptions();
+                _ui.LessonDropdown.AddOptions(options);
+                _ui.LessonDropdown.SetValueWithoutNotify(_selectedLessonIndex);
+                _ui.LessonDropdown.RefreshShownValue();
+            }
+            if (_ui.QuestionSetDropdown != null)
+            {
+                _ui.QuestionSetDropdown.ClearOptions();
+                _ui.QuestionSetDropdown.AddOptions(new List<string> { "Bộ câu hỏi đang lưu của bài" });
+                _ui.QuestionSetDropdown.SetValueWithoutNotify(0);
+                _ui.QuestionSetDropdown.RefreshShownValue();
+            }
+
+            // Rebuild scrollable direct-click lesson buttons so users can pick any lesson reliably
+            _lessonChoiceButtons.Clear();
+            if (_ui.LessonListContent != null)
+            {
+                ClearContent(_ui.LessonListContent);
+                for (var i = 0; i < _lessons.Count; i++)
+                {
+                    var lesson = _lessons[i];
+                    var ready = lesson.status == LessonStatus.Ready && lesson.IsReadyForRoom;
+                    var badge = ready ? "Sẵn sàng" : "Bản nháp";
+                    var demo = lesson.isDemo ? " · DEMO" : string.Empty;
+                    var label = $"{lesson.lessonId:00} · {lesson.title}  ({badge}{demo})";
+                    var index = i;
+                    var rowBtn = RuntimeUiFactory.Button(_ui.LessonListContent, $"Lesson Option {lesson.lessonId}", label,
+                        new Vector2(0, 50), Vector2.zero,
+                        ready ? RuntimeUiFactory.Blue : RuntimeUiFactory.Muted,
+                        () => OnLessonSelected(index), fontSize: 16);
+                    var layout = rowBtn.gameObject.AddComponent<LayoutElement>();
+                    layout.minHeight = 50;
+                    layout.preferredHeight = 50;
+                    var txt = rowBtn.GetComponentInChildren<TMP_Text>(true);
+                    if (txt != null)
+                    {
+                        txt.alignment = TextAlignmentOptions.MidlineLeft;
+                        txt.margin = new Vector4(12, 2, 10, 2);
+                        txt.raycastTarget = false;
+                        txt.color = Color.white;
+                    }
+                    var outline = rowBtn.GetComponent<Outline>() ?? rowBtn.gameObject.AddComponent<Outline>();
+                    outline.effectColor = RuntimeUiFactory.Gold;
+                    outline.effectDistance = new Vector2(3, -3);
+                    outline.enabled = i == _selectedLessonIndex;
+                    _lessonChoiceButtons.Add(rowBtn);
+                }
+                RefreshLessonButtonSelection();
+            }
         }
 
         private void RefreshWelcome()
         {
             var name = ClassroomQuizPreferences.GetString("ClassroomQuiz.DisplayName", "Guest");
-            var avatar = ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A");
-            _ui.WelcomeText.text = $"Xin chào {name}  ·  Avatar {avatar}";
+            var avatar = ClassroomQuizAvatarCatalog.NormalizeStudentKey(ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A"));
+            _ui.WelcomeText.text = $"Xin chào {name}  ·  {ClassroomQuizAvatarCatalog.DisplayNameForKey(avatar)}";
         }
 
         private void UpdateLessonSummary()
@@ -357,12 +605,12 @@ namespace ClassroomQuiz.UI
 
         private LessonDefinition SelectedLesson()
         {
-            if (_lessons == null || _lessons.Count == 0 || _ui == null || _ui.LessonDropdown == null)
+            if (_lessons == null || _lessons.Count == 0)
             {
                 return null;
             }
 
-            return _lessons[Mathf.Clamp(_ui.LessonDropdown.value, 0, _lessons.Count - 1)];
+            return _lessons[Mathf.Clamp(_selectedLessonIndex, 0, _lessons.Count - 1)];
         }
 
         public async void OnPlayClicked()
@@ -449,7 +697,7 @@ namespace ClassroomQuiz.UI
             var lesson = selectedLesson;
             if (lesson == null || !lesson.IsReadyForRoom)
             {
-                SetStatus("Bài học cần có 2–5 câu hợp lệ. Hãy chọn bài Sẵn sàng hoặc chỉnh sửa bài.", RuntimeUiFactory.Orange);
+                SetStatus($"Bài học cần có {LessonDefinition.MinQuestions}–{LessonDefinition.MaxQuestions} câu hợp lệ. Hãy chọn bài Sẵn sàng hoặc chỉnh sửa bài.", RuntimeUiFactory.Orange);
                 return;
             }
             if (!_tcpClient.IsConnected)
@@ -465,10 +713,10 @@ namespace ClassroomQuiz.UI
                 RequestId = Guid.NewGuid().ToString("N"),
                 RoomName = _ui.RoomNameInput.text.Trim(),
                 Mode = SelectedMode(),
-                TeamCount = _ui.TeamCountDropdown != null ? _ui.TeamCountDropdown.value + 2 : 2,
+                TeamCount = _selectedTeamCount,
                 LessonId = lesson.lessonId,
                 LessonTitle = lesson.title,
-                DurationSeconds = DurationForIndex(_ui.DurationDropdown.value),
+                DurationSeconds = DurationForIndex(_selectedDurationIndex),
                 PlayerName = ClassroomQuizPreferences.GetString("ClassroomQuiz.DisplayName", "Guest"),
                 Payload = JsonUtility.ToJson(payload)
             };
@@ -636,6 +884,11 @@ namespace ClassroomQuiz.UI
                 case "StartCountdown":
                     ApplyCountdown(message);
                     break;
+                case "ReturnToMenu":
+                    ClassroomQuizSessionState.ClearRoom();
+                    SetScreen(_ui.RoomHubPanel);
+                    SetStatus(message.Message ?? "Phòng đã bị ngắt kết nối.", RuntimeUiFactory.Red);
+                    break;
                 case "Error":
                     Debug.LogError($"[ClassroomQuiz][Server] Server trả lỗi. type={message.Type}, error={message.Error}, message={message.Message}.");
                     SetStatus(message.Error ?? message.Message ?? "Server báo lỗi.", RuntimeUiFactory.Red);
@@ -694,12 +947,14 @@ namespace ClassroomQuiz.UI
             foreach (var player in players)
             {
                 var isTeacher = string.Equals(player.role, "Teacher", StringComparison.Ordinal);
-                var roleText = isTeacher ? "Giáo viên" : "Học sinh";
+                var roleText = isTeacher ? "Giáo viên (Host)" : "Học sinh";
                 var seatText = isTeacher ? "Bàn giáo viên" : $"Ghế {player.seatIndex + 1}";
-                var avatarKey = string.IsNullOrWhiteSpace(player.avatarKey) ? "A" : player.avatarKey;
-                lines.Add($"[{(isTeacher ? "GV" : "HS")}]  {seatText}  ·  Avatar {avatarKey}  ·  {player.displayName}  —  {roleText}");
+                var avatarKey = ClassroomQuizAvatarCatalog.NormalizeStudentKey(player.avatarKey);
+                var teamText = state.mode == "TeamBattle" && !isTeacher && player.teamIndex >= 0 ? $"  ·  Tổ {player.teamIndex + 1}" : string.Empty;
+                lines.Add($"[{(isTeacher ? "GV" : "HS")}]  {seatText}  ·  {(isTeacher ? "GV" : $"Avatar {avatarKey}")}{teamText}  ·  {player.displayName}  —  {roleText}");
             }
 
+            RenderWaitingRosterVisuals(players, state);
             _ui.RosterText.text = string.Join("\n", lines);
             _ui.RosterText.rectTransform.sizeDelta = new Vector2(740, Mathf.Max(120, lines.Count * 38));
             _ui.RoomCodeText.text = ClassroomQuizSessionState.RoomCode;
@@ -809,10 +1064,69 @@ namespace ClassroomQuiz.UI
             SetScreen(_ui.MainPanel);
         }
 
+        private void RenderWaitingRosterVisuals(RoomPlayerData[] players, RoomStateData state)
+        {
+            if (_ui.RosterContent == null) return;
+            for (var i = _ui.RosterContent.childCount - 1; i >= 0; i--)
+            {
+                var child = _ui.RosterContent.GetChild(i);
+                if (child.gameObject != _ui.RosterText.gameObject)
+                {
+                    Destroy(child.gameObject);
+                }
+            }
+
+            var hasSprites = ClassroomQuizAvatarCatalog.GetTeacherSprite() != null;
+            if (!hasSprites)
+            {
+                _ui.RosterText.gameObject.SetActive(true);
+                return;
+            }
+
+            _ui.RosterText.gameObject.SetActive(false);
+
+            var summaryText = RuntimeUiFactory.Text(_ui.RosterContent, "Roster Summary",
+                $"{players.Length} người tham gia · {_waitingStudentCount} học sinh{(state.studentCapacity > 0 ? $"  ·  tối đa {state.studentCapacity} học sinh" : string.Empty)}",
+                18, RuntimeUiFactory.Muted, TextAlignmentOptions.Center, true);
+            var summaryLayout = summaryText.gameObject.AddComponent<LayoutElement>();
+            summaryLayout.minHeight = 32;
+            summaryLayout.preferredHeight = 32;
+
+            foreach (var player in players)
+            {
+                if (player == null) continue;
+                var isTeacher = string.Equals(player.role, "Teacher", StringComparison.Ordinal);
+                var avatarKey = ClassroomQuizAvatarCatalog.NormalizeStudentKey(player.avatarKey);
+                var rowBg = RuntimeUiFactory.Panel(_ui.RosterContent, $"Roster Row {player.playerId}", Vector2.zero, Vector2.zero,
+                    isTeacher ? RuntimeUiFactory.Hex("FFF6D6") : RuntimeUiFactory.Hex("EEF6FD"));
+                var rowLayout = rowBg.gameObject.AddComponent<LayoutElement>();
+                rowLayout.minHeight = 60;
+                rowLayout.preferredHeight = 60;
+
+                var sprite = ClassroomQuizAvatarCatalog.GetSprite(player.role, avatarKey);
+                var avatarImg = ClassroomQuizAvatarCatalog.EnsureChildImage(rowBg.transform, "Avatar Icon", new Vector2(48, 48), Vector2.zero);
+                avatarImg.rectTransform.anchorMin = new Vector2(0, 0.5f);
+                avatarImg.rectTransform.anchorMax = new Vector2(0, 0.5f);
+                avatarImg.rectTransform.pivot = new Vector2(0, 0.5f);
+                avatarImg.rectTransform.anchoredPosition = new Vector2(12, 0);
+                avatarImg.sprite = sprite;
+                avatarImg.color = Color.white;
+
+                var roleText = isTeacher ? "Giáo viên (Host)" : $"Học sinh {avatarKey}";
+                var seatText = isTeacher ? "Bàn giáo viên" : $"Ghế {player.seatIndex + 1}";
+                var teamText = state.mode == "TeamBattle" && !isTeacher && player.teamIndex >= 0 ? $"  ·  Tổ {player.teamIndex + 1}" : string.Empty;
+                var label = RuntimeUiFactory.Text(rowBg.transform, "Player Label",
+                    $"<b>{player.displayName}</b>   <color=#5A6E82>{roleText}  ·  {seatText}{teamText}</color>",
+                    19, RuntimeUiFactory.Navy, TextAlignmentOptions.MidlineLeft);
+                label.rectTransform.offsetMin = new Vector2(72, 2);
+                label.rectTransform.offsetMax = new Vector2(-12, -2);
+            }
+        }
+
         private void ShowCharacterPanel()
         {
-            _pendingAvatar = ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A");
-            _ui.AvatarPreview.text = _pendingAvatar;
+            _pendingAvatar = ClassroomQuizAvatarCatalog.NormalizeStudentKey(ClassroomQuizPreferences.GetString("ClassroomQuiz.Avatar", "A"));
+            UpdateAvatarPreview(_pendingAvatar);
             RefreshAvatarSelection();
             SetScreen(_ui.CharacterPanel);
         }
@@ -962,9 +1276,25 @@ namespace ClassroomQuiz.UI
 
         private void SelectAvatar(string avatar)
         {
-            _pendingAvatar = avatar;
-            _ui.AvatarPreview.text = avatar;
+            _pendingAvatar = ClassroomQuizAvatarCatalog.NormalizeStudentKey(avatar);
+            UpdateAvatarPreview(_pendingAvatar);
             RefreshAvatarSelection();
+        }
+
+        private void UpdateAvatarPreview(string avatarKey)
+        {
+            var normalized = ClassroomQuizAvatarCatalog.NormalizeStudentKey(avatarKey);
+            var sprite = ClassroomQuizAvatarCatalog.GetStudentSprite(normalized);
+            if (_ui.AvatarPreviewImage != null && sprite != null)
+            {
+                _ui.AvatarPreviewImage.sprite = sprite;
+                _ui.AvatarPreviewImage.color = Color.white;
+                _ui.AvatarPreview.text = $"Avatar của bạn: {ClassroomQuizAvatarCatalog.DisplayNameForKey(normalized)}";
+            }
+            else
+            {
+                _ui.AvatarPreview.text = normalized;
+            }
         }
 
         private void ConfirmAvatar()
@@ -996,10 +1326,11 @@ namespace ClassroomQuiz.UI
                 var button = _ui.AvatarChoiceButtons[i];
                 var outline = button.GetComponent<Outline>();
                 var selected = _ui.AvatarChoices[i] == _pendingAvatar;
-                outline.enabled = selected;
+                if (outline != null) outline.enabled = selected;
                 if (button.targetGraphic is Image img && img.sprite != null)
                 {
-                    img.color = selected ? new Color(1f, 0.92f, 0.5f, 1f) : Color.white;
+                    img.color = selected ? Color.white : new Color(0.88f, 0.88f, 0.88f, 0.92f);
+                    button.transform.localScale = selected ? Vector3.one * 1.1f : Vector3.one * 0.92f;
                 }
                 else
                 {
@@ -1029,6 +1360,8 @@ namespace ClassroomQuiz.UI
         private void ShowCreateRoomPanel()
         {
             UpdateLessonSummary();
+            OnModeChanged(_selectedModeIndex);
+            OnTeamCountChanged(_selectedTeamCount);
             SetScreen(_ui.CreateRoomPanel);
         }
 
@@ -1063,19 +1396,33 @@ namespace ClassroomQuiz.UI
             _editingQuestions = _editingLesson.questions == null
                 ? new List<LessonQuestionData>()
                 : _editingLesson.questions.Select(CloneQuestion).ToList();
-            while (_editingQuestions.Count < 2)
+            while (_editingQuestions.Count < LessonDefinition.MinQuestions)
             {
                 _editingQuestions.Add(CreateBlankQuestion(_editingLesson.lessonId, _editingLesson.title, _editingQuestions.Count + 1));
             }
             RebuildEditorRows();
-            _ui.EditorStatusText.text = _editingLesson.isDemo ? "DEMO — dữ liệu mẫu có thể được giáo viên chỉnh sửa." : "Mỗi bài cần từ 2 đến 5 câu hợp lệ.";
+            if (_ui.QuestionEditorAddButton != null) _ui.QuestionEditorAddButton.interactable = true;
+            if (_ui.QuestionEditorSaveButton != null) _ui.QuestionEditorSaveButton.interactable = true;
+            SetEditorStatus(
+                $"Đang chỉnh sửa {_editingQuestions.Count}/{LessonDefinition.MaxQuestions} câu ({(_editingLesson.isDemo ? "DEMO" : "Bài học")}).",
+                Color.white);
             SetScreen(_ui.QuestionEditorPanel);
         }
 
-        private void RebuildEditorRows()
+        private void SetEditorStatus(string message, Color color)
         {
-            foreach (Transform child in _ui.QuestionEditorContent)
+            if (_ui.EditorStatusText == null) return;
+            _ui.EditorStatusText.text = message;
+            _ui.EditorStatusText.color = color;
+        }
+
+        private void RebuildEditorRows(bool scrollToBottom = false)
+        {
+            if (_ui.QuestionEditorContent == null) return;
+            for (var i = _ui.QuestionEditorContent.childCount - 1; i >= 0; i--)
             {
+                var child = _ui.QuestionEditorContent.GetChild(i);
+                child.SetParent(null, false);
                 Destroy(child.gameObject);
             }
             _editorRows.Clear();
@@ -1085,29 +1432,44 @@ namespace ClassroomQuiz.UI
                 _editorRows.Add(StartSceneRuntimeUi.BuildQuestionRow(_ui.QuestionEditorContent, _editingQuestions[i], i,
                     () => RemoveEditorQuestion(rowIndex)));
             }
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_ui.QuestionEditorContent);
+            if (scrollToBottom)
+            {
+                var scroll = _ui.QuestionEditorContent.GetComponentInParent<ScrollRect>();
+                if (scroll != null)
+                {
+                    Canvas.ForceUpdateCanvases();
+                    scroll.verticalNormalizedPosition = 0f;
+                }
+            }
         }
 
         private void AddEditorQuestion()
         {
-            CaptureEditorValues();
-            if (_editingQuestions.Count >= 5)
+            if (_editingLesson == null)
             {
-                _ui.EditorStatusText.text = "Mỗi bài tối đa 5 câu.";
-                _ui.EditorStatusText.color = RuntimeUiFactory.Orange;
+                SetEditorStatus("Chưa chọn bài học để thêm câu.", RuntimeUiFactory.Red);
+                return;
+            }
+            CaptureEditorValues();
+            if (_editingQuestions.Count >= LessonDefinition.MaxQuestions)
+            {
+                SetEditorStatus($"Mỗi bài tối đa {LessonDefinition.MaxQuestions} câu.", RuntimeUiFactory.Gold);
                 return;
             }
 
             _editingQuestions.Add(CreateBlankQuestion(_editingLesson.lessonId, _ui.LessonTitleInput.text, _editingQuestions.Count + 1));
-            RebuildEditorRows();
+            RebuildEditorRows(scrollToBottom: true);
+            SetEditorStatus($"Đã thêm câu {_editingQuestions.Count}/{LessonDefinition.MaxQuestions}. Hãy nhập nội dung rồi nhấn Lưu.", RuntimeUiFactory.Gold);
         }
 
         private void RemoveEditorQuestion(int index)
         {
+            if (_editingLesson == null) return;
             CaptureEditorValues();
-            if (_editingQuestions.Count <= 2)
+            if (_editingQuestions.Count <= LessonDefinition.MinQuestions)
             {
-                _ui.EditorStatusText.text = "Mỗi bài cần tối thiểu 2 câu.";
-                _ui.EditorStatusText.color = RuntimeUiFactory.Orange;
+                SetEditorStatus($"Mỗi bài cần tối thiểu {LessonDefinition.MinQuestions} câu.", RuntimeUiFactory.Gold);
                 return;
             }
 
@@ -1115,16 +1477,20 @@ namespace ClassroomQuiz.UI
             {
                 _editingQuestions.RemoveAt(index);
                 RebuildEditorRows();
+                SetEditorStatus($"Đã xóa câu {index + 1}. Còn {_editingQuestions.Count}/{LessonDefinition.MaxQuestions} câu.", RuntimeUiFactory.Gold);
             }
         }
 
         private void CaptureEditorValues()
         {
-            var title = _ui.LessonTitleInput.text.Trim();
+            if (_editingLesson == null) return;
+            var title = _ui.LessonTitleInput != null ? _ui.LessonTitleInput.text.Trim() : string.Empty;
             var questions = new List<LessonQuestionData>(_editorRows.Count);
             for (var i = 0; i < _editorRows.Count; i++)
             {
-                var question = _editorRows[i].Build(_editingLesson.lessonId, title, i + 1);
+                var row = _editorRows[i];
+                if (row == null) continue;
+                var question = row.Build(_editingLesson.lessonId, title, i + 1);
                 if (string.IsNullOrWhiteSpace(question.questionId))
                 {
                     question.questionId = $"lesson-{_editingLesson.lessonId}-question-{i + 1}";
@@ -1138,15 +1504,15 @@ namespace ClassroomQuiz.UI
         {
             if (_editingLesson == null)
             {
+                SetEditorStatus("Không tìm thấy bài học đang sửa.", RuntimeUiFactory.Red);
                 return;
             }
 
             CaptureEditorValues();
-            var title = _ui.LessonTitleInput.text.Trim();
+            var title = _ui.LessonTitleInput != null ? _ui.LessonTitleInput.text.Trim() : string.Empty;
             if (string.IsNullOrWhiteSpace(title))
             {
-                _ui.EditorStatusText.text = "Tên bài không được để trống.";
-                _ui.EditorStatusText.color = RuntimeUiFactory.Red;
+                SetEditorStatus("Tên bài không được để trống.", RuntimeUiFactory.Red);
                 return;
             }
 
@@ -1158,14 +1524,13 @@ namespace ClassroomQuiz.UI
                 isDemo = _editingLesson.isDemo,
                 summary = _editingLesson.isDemo
                     ? "DEMO — câu hỏi minh họa đã được giáo viên rà soát/chỉnh sửa."
-                    : "Bộ câu hỏi đã được lưu trên thiết bị này.",
+                    : $"Bộ {_editingQuestions.Count} câu hỏi đã được cập nhật.",
                 defaultQuestionDurationSeconds = _editingLesson.defaultQuestionDurationSeconds,
                 questions = _editingQuestions
             };
             if (!edited.ValidateQuestions(out var validationError))
             {
-                _ui.EditorStatusText.text = validationError;
-                _ui.EditorStatusText.color = RuntimeUiFactory.Red;
+                SetEditorStatus(validationError, RuntimeUiFactory.Red);
                 return;
             }
 
@@ -1178,21 +1543,26 @@ namespace ClassroomQuiz.UI
             var index = _lessons.FindIndex(lesson => lesson.lessonId == edited.lessonId);
             if (index < 0)
             {
-                _ui.EditorStatusText.text = "Không tìm thấy slot bài học cần cập nhật.";
-                _ui.EditorStatusText.color = RuntimeUiFactory.Red;
+                SetEditorStatus("Không tìm thấy slot bài học cần cập nhật.", RuntimeUiFactory.Red);
                 return;
             }
+
+            // Always persist locally right away so changes are never lost when offline
+            _lessons[index] = edited;
+            _lessonRepository.SaveLessons(_lessons);
+            PopulateLessonDropdown();
+            OnLessonSelected(index);
 
             var token = ClassroomQuizPreferences.GetString(PhpApiClient.AccountTokenPreferenceKey, string.Empty);
             if (string.IsNullOrWhiteSpace(token))
             {
-                _ui.EditorStatusText.text = "Hãy đăng nhập lại để lưu câu hỏi vào database.";
-                _ui.EditorStatusText.color = RuntimeUiFactory.Red;
+                SetScreen(_ui.CreateRoomPanel);
+                SetStatus($"Đã lưu {edited.questions.Count} câu cho \"{edited.title}\" (chế độ cục bộ).", RuntimeUiFactory.Green);
                 return;
             }
 
             _ui.QuestionEditorSaveButton.interactable = false;
-            _ui.EditorStatusText.text = "Đang lưu bộ câu hỏi vào database…";
+            SetEditorStatus("Đang lưu bộ câu hỏi vào database…", RuntimeUiFactory.Gold);
             StartCoroutine(PhpApiClient.Post(PhpApiClient.ConfiguredUrl, new ClassroomQuizApiRequest
             {
                 action = "saveLessonQuestions",
@@ -1203,22 +1573,14 @@ namespace ClassroomQuiz.UI
             }, token, response =>
             {
                 _ui.QuestionEditorSaveButton.interactable = true;
+                SetScreen(_ui.CreateRoomPanel);
                 if (response == null || !response.success)
                 {
-                    _ui.EditorStatusText.text = response?.error ?? "Không lưu được câu hỏi vào database.";
-                    _ui.EditorStatusText.color = RuntimeUiFactory.Red;
+                    SetStatus($"Đã lưu cục bộ {edited.questions.Count} câu (chưa đồng bộ database: {response?.error ?? "không có kết nối"}).", RuntimeUiFactory.Orange);
                     return;
                 }
 
-                _lessons[index] = edited;
-                _lessonRepository.SaveLessons(_lessons);
-                PopulateLessonDropdown();
-                _ui.LessonDropdown.SetValueWithoutNotify(index);
-                _ui.LessonDropdown.RefreshShownValue();
-                UpdateLessonSummary();
-                _ui.EditorStatusText.text = "Đã lưu bộ câu hỏi vào database; các lần mở game sẽ tải từ đây.";
-                _ui.EditorStatusText.color = RuntimeUiFactory.Green;
-                SetScreen(_ui.CreateRoomPanel);
+                SetStatus($"Đã lưu thành công {edited.questions.Count} câu cho \"{edited.title}\"!", RuntimeUiFactory.Green);
             }));
         }
 
