@@ -151,7 +151,10 @@ namespace ClassroomQuiz.UI
         private int _selectedLessonIndex;
         private int _selectedDurationIndex = 2;
         private readonly List<Button> _lessonChoiceButtons = new List<Button>();
+        private readonly List<Button> _studyTopicButtons = new List<Button>();
         private List<StudyMaterial> _studyMaterials = new List<StudyMaterial>();
+        private int _selectedStudyIndex;
+        private bool _showStudyAnswers = true;
 
         private void Awake()
         {
@@ -273,6 +276,11 @@ namespace ClassroomQuiz.UI
             }
             _ui.LeaderboardBackButton.onClick.AddListener(HandleHistoryBack);
             _ui.StudyBackButton.onClick.AddListener(ShowMainMenu);
+            if (_ui.StudyToggleAnswersButton != null)
+            {
+                _ui.StudyToggleAnswersButton.onClick.RemoveAllListeners();
+                _ui.StudyToggleAnswersButton.onClick.AddListener(ToggleStudyAnswers);
+            }
             _ui.SettingsBackButton.onClick.AddListener(ShowMainMenu);
             _ui.RoomHubBackButton.onClick.AddListener(ShowMainMenu);
             _ui.CreateRoomHubButton.onClick.AddListener(ShowCreateRoomPanel);
@@ -1249,29 +1257,101 @@ namespace ClassroomQuiz.UI
         {
             SetScreen(_ui.StudyPanel);
             _studyMaterials = StudyMaterialCatalog.Build(_lessons);
+            _studyTopicButtons.Clear();
             ClearContent(_ui.StudyListContent);
-            _ui.StudyDetailTitle.text = "Chọn một chủ đề để học";
-            _ui.StudyDetailText.text = "Nội dung tự học không có giới hạn thời gian, dùng ví dụ và bài tập riêng, không lấy câu hỏi trong phòng.";
+            _showStudyAnswers = false;
+            UpdateStudyToggleLabel();
+
+            if (_studyMaterials.Count == 0)
+            {
+                _ui.StudyDetailTitle.text = "Chưa có bài giảng sẵn sàng";
+                _ui.StudyDetailText.text = "Hãy thêm câu hỏi trong mục Chỉnh sửa câu hỏi rồi quay lại học tập và ôn luyện.";
+                return;
+            }
+
             for (var i = 0; i < _studyMaterials.Count; i++)
             {
                 var material = _studyMaterials[i];
                 var index = i;
-                var row = RuntimeUiFactory.Button(_ui.StudyListContent, $"Study Topic {material.LessonId}", material.Title,
-                    new Vector2(0, 68), Vector2.zero, i % 2 == 0 ? RuntimeUiFactory.Hex("EAF4FC") : RuntimeUiFactory.Hex("F7FAFD"),
-                    () => ShowStudyMaterial(index), fontSize: 17);
-                row.GetComponentInChildren<TMP_Text>().alignment = TextAlignmentOptions.MidlineLeft;
+                var qCount = material.PracticeQuestions != null ? material.PracticeQuestions.Count : 0;
+                var row = RuntimeUiFactory.Button(_ui.StudyListContent, $"Study Topic {material.LessonId}",
+                    $"{material.Title}\n<size=14><color=#E8F6F3>{qCount} câu ôn tập</color></size>",
+                    new Vector2(0, 74), Vector2.zero,
+                    i % 2 == 0 ? RuntimeUiFactory.Blue : RuntimeUiFactory.Cyan,
+                    () => ShowStudyMaterial(index), fontSize: 16);
+                var label = row.GetComponentInChildren<TMP_Text>(true);
+                if (label != null)
+                {
+                    label.alignment = TextAlignmentOptions.MidlineLeft;
+                    label.margin = new Vector4(12, 4, 10, 4);
+                    label.color = Color.white;
+                    label.richText = true;
+                    label.raycastTarget = false;
+                }
+                var outline = row.gameObject.AddComponent<Outline>();
+                outline.effectColor = RuntimeUiFactory.Gold;
+                outline.effectDistance = new Vector2(3, -3);
+                outline.enabled = false;
                 var layout = row.gameObject.AddComponent<LayoutElement>();
-                layout.minHeight = 68;
-                layout.preferredHeight = 68;
+                layout.minHeight = 74;
+                layout.preferredHeight = 74;
+                _studyTopicButtons.Add(row);
+            }
+
+            _selectedStudyIndex = Mathf.Clamp(_selectedStudyIndex, 0, _studyMaterials.Count - 1);
+            ShowStudyMaterial(_selectedStudyIndex);
+        }
+
+        private void ToggleStudyAnswers()
+        {
+            _showStudyAnswers = !_showStudyAnswers;
+            UpdateStudyToggleLabel();
+            ShowStudyMaterial(_selectedStudyIndex);
+        }
+
+        private void UpdateStudyToggleLabel()
+        {
+            if (_ui.StudyToggleAnswersButton == null) return;
+            var label = _ui.StudyToggleAnswersButton.GetComponentInChildren<TMP_Text>(true);
+            if (label != null)
+            {
+                label.text = _showStudyAnswers ? "Ẩn đáp án để tự luyện" : "Hiện đáp án & giải thích";
             }
         }
 
         private void ShowStudyMaterial(int index)
         {
             if (index < 0 || index >= _studyMaterials.Count) return;
+            _selectedStudyIndex = index;
             var material = _studyMaterials[index];
             _ui.StudyDetailTitle.text = material.Title;
-            _ui.StudyDetailText.text = $"Ý CHÍNH\n{material.Concept}\n\nVÍ DỤ CÓ LỜI GIẢI\n{material.WorkedExample}\n\nTỰ LUYỆN (KHÔNG TÍNH GIỜ)\n{material.Challenge}\n\nBạn có thể quay lại chủ đề này và học lại bất cứ lúc nào.";
+            _ui.StudyDetailText.text = StudyMaterialCatalog.FormatBody(material, _showStudyAnswers);
+
+            for (var i = 0; i < _studyTopicButtons.Count; i++)
+            {
+                var btn = _studyTopicButtons[i];
+                if (btn == null) continue;
+                var selected = i == index;
+                var outline = btn.GetComponent<Outline>();
+                if (outline != null) outline.enabled = selected;
+                var img = btn.GetComponent<Image>();
+                if (img != null) img.color = selected ? new Color(1f, 0.96f, 0.76f, 1f) : Color.white;
+            }
+
+            if (_ui.StudyDetailText != null)
+            {
+                var contentRect = _ui.StudyDetailText.transform.parent as RectTransform;
+                if (contentRect != null)
+                {
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(contentRect);
+                    var scroll = contentRect.GetComponentInParent<ScrollRect>();
+                    if (scroll != null)
+                    {
+                        Canvas.ForceUpdateCanvases();
+                        scroll.verticalNormalizedPosition = 1f;
+                    }
+                }
+            }
         }
 
         private void SelectAvatar(string avatar)

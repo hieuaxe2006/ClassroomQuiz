@@ -98,6 +98,7 @@ namespace ClassroomQuiz.UI
         public Button ConnectingBackButton;
         public Button StudyButton;
         public Button StudyBackButton;
+        public Button StudyToggleAnswersButton;
         public RectTransform HistoryContent;
         public RectTransform HistoryDetailsContent;
         public RectTransform StudyListContent;
@@ -168,6 +169,7 @@ namespace ClassroomQuiz.UI
                 EnsureWaitingRoomControls(authoredUi.References);
                 EnsureCharacterAvatarVisuals(authoredUi.References);
                 EnsureQuestionEditorControls(authoredUi.References);
+                EnsureStudyControls(authoredUi.References);
                 return authoredUi.References;
             }
 
@@ -188,6 +190,7 @@ namespace ClassroomQuiz.UI
             BuildConnecting(refs);
             BuildQuestionEditor(refs);
             EnsureQuestionEditorControls(refs);
+            EnsureStudyControls(refs);
             ShowOnly(refs, refs.MainPanel);
             refs.Canvas.gameObject.AddComponent<StartSceneUiReferences>().SetReferences(refs);
             return refs;
@@ -200,6 +203,121 @@ namespace ClassroomQuiz.UI
             EnsureWaitingRoomControls(refs);
             EnsureCharacterAvatarVisuals(refs);
             EnsureQuestionEditorControls(refs);
+            EnsureStudyControls(refs);
+        }
+
+        private static void EnsureStudyControls(StartSceneUiRefs refs)
+        {
+            if (refs == null || refs.StudyPanel == null) return;
+            var panel = refs.StudyPanel.transform;
+
+            var title = panel.Find("Study Title")?.GetComponent<TMP_Text>();
+            if (title != null)
+            {
+                title.text = "Học tập & Ôn luyện theo bài giảng";
+                title.color = RuntimeUiFactory.Gold;
+                title.raycastTarget = false;
+            }
+
+            if (refs.StudyStatusText != null)
+            {
+                refs.StudyStatusText.text = "Bám sát nội dung các bài giảng. Không giới hạn thời gian — tự học & ôn tập câu hỏi.";
+                refs.StudyStatusText.color = RuntimeUiFactory.Hex("A2D9CE");
+                refs.StudyStatusText.raycastTarget = false;
+            }
+
+            var listHeading = panel.Find("Study List Heading")?.GetComponent<TMP_Text>();
+            if (listHeading != null)
+            {
+                listHeading.text = "DANH SÁCH BÀI GIẢNG";
+                listHeading.color = RuntimeUiFactory.Gold;
+                listHeading.raycastTarget = false;
+            }
+
+            if (refs.StudyDetailTitle != null)
+            {
+                refs.StudyDetailTitle.color = RuntimeUiFactory.Gold;
+                refs.StudyDetailTitle.raycastTarget = false;
+                refs.StudyDetailTitle.fontSize = 26;
+                var rt = refs.StudyDetailTitle.rectTransform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(900, 56);
+                rt.anchoredPosition = new Vector2(315, 294);
+            }
+
+            // Ensure StudyDetailText lives inside a scrollable viewport and has bright chalk contrast on BoardFrame
+            var scrollTransform = panel.Find("Study Article Scroll");
+            RectTransform scrollContent = null;
+            if (scrollTransform == null)
+            {
+                scrollContent = RuntimeUiFactory.ScrollContent(panel, "Study Article Scroll", new Vector2(910, 566), new Vector2(315, -18), out _);
+                var scrollImg = scrollContent.parent.parent.GetComponent<Image>();
+                if (scrollImg != null)
+                {
+                    scrollImg.color = new Color(0.06f, 0.14f, 0.08f, 0.55f);
+                }
+            }
+            else
+            {
+                scrollContent = scrollTransform.Find("Viewport/Content") as RectTransform;
+                var sRect = scrollTransform.GetComponent<RectTransform>();
+                if (sRect != null)
+                {
+                    sRect.anchorMin = sRect.anchorMax = new Vector2(0.5f, 0.5f);
+                    sRect.sizeDelta = new Vector2(910, 566);
+                    sRect.anchoredPosition = new Vector2(315, -18);
+                }
+            }
+
+            if (refs.StudyDetailText != null && scrollContent != null)
+            {
+                refs.StudyDetailText.transform.SetParent(scrollContent, false);
+                refs.StudyDetailText.color = RuntimeUiFactory.Hex("F8F9FA");
+                refs.StudyDetailText.fontSize = 20;
+                refs.StudyDetailText.richText = true;
+                refs.StudyDetailText.alignment = TextAlignmentOptions.TopLeft;
+                refs.StudyDetailText.textWrappingMode = TextWrappingModes.Normal;
+                refs.StudyDetailText.overflowMode = TextOverflowModes.Overflow;
+                refs.StudyDetailText.raycastTarget = false;
+                var existingFitter = refs.StudyDetailText.GetComponent<ContentSizeFitter>();
+                if (existingFitter != null)
+                {
+                    if (Application.isPlaying) UnityEngine.Object.Destroy(existingFitter);
+                    else UnityEngine.Object.DestroyImmediate(existingFitter);
+                }
+            }
+
+            // Toggle answers button for self-practice
+            var toggleBtnTransform = panel.Find("Toggle Study Answers");
+            if (toggleBtnTransform != null)
+            {
+                refs.StudyToggleAnswersButton = toggleBtnTransform.GetComponent<Button>();
+            }
+            else
+            {
+                refs.StudyToggleAnswersButton = RuntimeUiFactory.Button(panel, "Toggle Study Answers", "Hiện đáp án & giải thích",
+                    new Vector2(340, 48), new Vector2(315, -346), RuntimeUiFactory.Gold, null, fontSize: 18);
+            }
+            if (refs.StudyToggleAnswersButton != null)
+            {
+                var r = refs.StudyToggleAnswersButton.GetComponent<RectTransform>();
+                if (r != null)
+                {
+                    r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f);
+                    r.sizeDelta = new Vector2(340, 48);
+                    r.anchoredPosition = new Vector2(315, -346);
+                }
+                var lbl = refs.StudyToggleAnswersButton.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null) lbl.raycastTarget = false;
+                refs.StudyToggleAnswersButton.transform.SetAsLastSibling();
+            }
+
+            if (refs.StudyBackButton != null)
+            {
+                var lbl = refs.StudyBackButton.GetComponentInChildren<TMP_Text>(true);
+                if (lbl != null) lbl.raycastTarget = false;
+                refs.StudyBackButton.transform.SetAsLastSibling();
+            }
         }
 
         private static void EnsureQuestionEditorControls(StartSceneUiRefs refs)

@@ -13,7 +13,7 @@ namespace ClassroomQuiz.Editor
     {
         private const string ResDir = "Assets/Resources/ClassroomQuiz/Sprites";
         private const string UiDir = "Assets/Art/Sprites/ClassroomUI";
-        private const string RanKey = "ClassroomQuiz_Sprites_Applied_V8";
+        private const string RanKey = "ClassroomQuiz_Sprites_Applied_V9";
 
         static ClassroomQuizSpriteApplier()
         {
