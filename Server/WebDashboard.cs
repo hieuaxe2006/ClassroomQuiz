@@ -993,19 +993,7 @@ internal sealed class ServerWebDashboard
         });
         const data = await res.json();
         showNotice(data.message || "Đã ngắt kết nối phòng.", !data.success);
-        document.addEventListener("click", (event) => {
-      const kickBtn = event.target.closest(".js-kick-btn");
-      if (kickBtn) {
-        kickPlayer(kickBtn.dataset.playerId || "", kickBtn.dataset.playerName || "");
-        return;
-      }
-      const disconnectBtn = event.target.closest(".js-disconnect-room-btn");
-      if (disconnectBtn) {
-        disconnectRoom(disconnectBtn.dataset.roomCode || "");
-      }
-    });
-
-    refreshStatus();
+        refreshStatus();
       } catch (err) {
         showNotice("Không thể ngắt kết nối phòng.", true);
       }
@@ -1021,19 +1009,7 @@ internal sealed class ServerWebDashboard
         });
         const data = await res.json();
         showNotice(data.message || "Đã kick người chơi.", !data.success);
-        document.addEventListener("click", (event) => {
-      const kickBtn = event.target.closest(".js-kick-btn");
-      if (kickBtn) {
-        kickPlayer(kickBtn.dataset.playerId || "", kickBtn.dataset.playerName || "");
-        return;
-      }
-      const disconnectBtn = event.target.closest(".js-disconnect-room-btn");
-      if (disconnectBtn) {
-        disconnectRoom(disconnectBtn.dataset.roomCode || "");
-      }
-    });
-
-    refreshStatus();
+        refreshStatus();
       } catch (err) {
         showNotice("Không thể kick người chơi.", true);
       }
@@ -1110,7 +1086,7 @@ internal sealed class ServerWebDashboard
                         <div class="player-chip">
                           <span>
                             <strong>${p.role === "Teacher" ? "GV" : "HS"}: ${esc(p.displayName)}</strong>
-                            · IP: ${esc(p.ipAddress || "—")}
+                            · IP (IPv4): ${esc(p.ipAddress || "—")}
                             · Join: ${esc(p.joinedAt || "—")}
                             · ${p.score}đ
                           </span>
@@ -1140,7 +1116,7 @@ internal sealed class ServerWebDashboard
             <thead>
               <tr>
                 <th>Tên người chơi</th>
-                <th>IP người chơi</th>
+                <th>IP trên máy (IPv4)</th>
                 <th>Phòng & IP phòng</th>
                 <th>Thời gian join</th>
                 <th>Thời gian out</th>
@@ -1248,19 +1224,7 @@ internal sealed class ServerWebDashboard
       polling = !polling;
       document.getElementById("togglePollBtn").textContent = polling ? "Tạm dừng tự làm mới" : "Bật tự làm mới";
       if (polling) {
-        document.addEventListener("click", (event) => {
-      const kickBtn = event.target.closest(".js-kick-btn");
-      if (kickBtn) {
-        kickPlayer(kickBtn.dataset.playerId || "", kickBtn.dataset.playerName || "");
-        return;
-      }
-      const disconnectBtn = event.target.closest(".js-disconnect-room-btn");
-      if (disconnectBtn) {
-        disconnectRoom(disconnectBtn.dataset.roomCode || "");
-      }
-    });
-
-    refreshStatus();
+        refreshStatus();
         pollTimer = setInterval(refreshStatus, 2000);
       } else {
         clearInterval(pollTimer);

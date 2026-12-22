@@ -63,6 +63,7 @@ internal sealed class NetworkMessage
     public int? DurationSeconds { get; set; }
     public string? ServerAddress { get; set; }
     public int? ServerPort { get; set; }
+    public string? ClientIp { get; set; }
     public string? Message { get; set; }
     public string? Data { get; set; }
     public long? AccountId { get; set; }
@@ -94,7 +95,7 @@ internal sealed class PlayerSession
 {
     public required string PlayerId { get; init; }
     public required string DisplayName { get; set; }
-    public required string IpAddress { get; init; }
+    public required string IpAddress { get; set; }
     public required DateTimeOffset ConnectedAt { get; init; }
     public DateTimeOffset? JoinedRoomAt { get; set; }
     public required TcpClient Client { get; init; }
@@ -121,7 +122,7 @@ internal sealed class PlayerActivityRecord
     public required string ActivityId { get; init; }
     public required string PlayerId { get; init; }
     public string DisplayName { get; set; } = "Guest";
-    public string IpAddress { get; init; } = string.Empty;
+    public string IpAddress { get; set; } = string.Empty;
     public string Role { get; set; } = "Student";
     public string RoomCode { get; set; } = string.Empty;
     public string RoomIp { get; set; } = string.Empty;
@@ -346,6 +347,11 @@ internal sealed class TcpGameServer
             session.AccountId = account.AccountId;
             session.DisplayName = NormalizeName(account.DisplayName);
             session.AvatarKey = NormalizeAvatar(account.AvatarKey);
+            if (TryNormalizeLanIpv4(message.ClientIp, out var clientIpv4)
+                && (!TryNormalizeLanIpv4(session.IpAddress, out _) || session.IpAddress == "127.0.0.1"))
+            {
+                session.IpAddress = clientIpv4;
+            }
             UpdateActivityIdentity(session);
             await SendAsync(session, new NetworkMessage
             {
@@ -2085,6 +2091,11 @@ internal sealed class TcpGameServer
                 var address = endPoint.Address.IsIPv4MappedToIPv6
                     ? endPoint.Address.MapToIPv4()
                     : endPoint.Address;
+                if (IPAddress.IsLoopback(address))
+                {
+                    var lanIps = ServerWebDashboard.GetLanIpv4Addresses();
+                    return lanIps.Count > 0 ? lanIps[0] : "127.0.0.1";
+                }
                 return address.ToString();
             }
         }
@@ -2093,6 +2104,33 @@ internal sealed class TcpGameServer
         }
 
         return "Unknown";
+    }
+
+    private static bool TryNormalizeLanIpv4(string? value, out string ipv4)
+    {
+        ipv4 = string.Empty;
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        if (!IPAddress.TryParse(value.Trim(), out var parsed))
+        {
+            return false;
+        }
+
+        if (parsed.IsIPv4MappedToIPv6)
+        {
+            parsed = parsed.MapToIPv4();
+        }
+
+        if (parsed.AddressFamily != AddressFamily.InterNetwork || IPAddress.IsLoopback(parsed))
+        {
+            return false;
+        }
+
+        ipv4 = parsed.ToString();
+        return true;
     }
 
     private void TrackSessionConnected(PlayerSession session)
@@ -2123,6 +2161,7 @@ internal sealed class TcpGameServer
             if (record != null)
             {
                 record.DisplayName = session.DisplayName;
+                record.IpAddress = session.IpAddress;
                 record.Role = session.Role;
             }
         }

@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
@@ -34,6 +36,7 @@ namespace ClassroomQuiz.Network
         public string data = string.Empty;
         public string serverAddress = string.Empty;
         public int serverPort;
+        public string clientIp = string.Empty;
         public int teamIndex = -1;
         public int teamCount;
 
@@ -59,6 +62,7 @@ namespace ClassroomQuiz.Network
         public string Data { get => data; set => data = value ?? string.Empty; }
         public string ServerAddress { get => serverAddress; set => serverAddress = value ?? string.Empty; }
         public int? ServerPort { get => serverPort == 0 ? (int?)null : serverPort; set => serverPort = value ?? 0; }
+        public string ClientIp { get => clientIp; set => clientIp = value ?? string.Empty; }
         public int? TeamIndex { get => teamIndex < 0 ? (int?)null : teamIndex; set => teamIndex = value ?? -1; }
         public int? TeamCount { get => teamCount == 0 ? (int?)null : teamCount; set => teamCount = value ?? 0; }
     }
@@ -193,6 +197,7 @@ namespace ClassroomQuiz.Network
                 {
                     Type = "Hello",
                     PlayerName = PlayerName,
+                    ClientIp = ResolveMachineIpv4(_client),
                     AuthToken = ClassroomQuizPreferences.GetString(PhpApiClient.AccountTokenPreferenceKey, string.Empty),
                     RequestId = Guid.NewGuid().ToString("N")
                 });
@@ -441,6 +446,67 @@ namespace ClassroomQuiz.Network
 
             State = newState;
             StateChanged?.Invoke(newState);
+        }
+
+        private static string ResolveMachineIpv4(TcpClient client)
+        {
+            try
+            {
+                if (client?.Client?.LocalEndPoint is IPEndPoint localEndPoint)
+                {
+                    var localAddress = localEndPoint.Address.IsIPv4MappedToIPv6
+                        ? localEndPoint.Address.MapToIPv4()
+                        : localEndPoint.Address;
+                    if (localAddress.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(localAddress))
+                    {
+                        return localAddress.ToString();
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (nic.OperationalStatus != OperationalStatus.Up
+                        || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                    {
+                        continue;
+                    }
+
+                    foreach (var unicast in nic.GetIPProperties().UnicastAddresses)
+                    {
+                        if (unicast.Address.AddressFamily == AddressFamily.InterNetwork
+                            && !IPAddress.IsLoopback(unicast.Address))
+                        {
+                            return unicast.Address.ToString();
+                        }
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            try
+            {
+                var host = Dns.GetHostEntry(Dns.GetHostName());
+                foreach (var address in host.AddressList)
+                {
+                    if (address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address))
+                    {
+                        return address.ToString();
+                    }
+                }
+            }
+            catch
+            {
+            }
+
+            return "127.0.0.1";
         }
 
         private static string NormalizePlayerName(string value)
